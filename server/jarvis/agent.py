@@ -72,20 +72,39 @@ CONTEXT
 """
 
 
+WHEN_RE = re.compile(
+    r"(?:(?:aaj|kal|parson|tarson|today|tomorrow|tonight|somwar|mangal|budh|jumerat|jumma|sanichar|itwar|"
+    r"monday|tuesday|wednesday|thursday|friday|saturday|sunday|agle hafte|next week)\b"
+    r"(?:\s+(?:ko|subah|dopahar|shaam|raat|morning|evening|night)\b)*"
+    r"(?:\s+(?:\d{1,2}:\d{2}(?:\s*(?:baje|am|pm)\b)?|\d{1,2}\s*(?:baje|am|pm)\b))?)"
+    r"|(?:(?:subah|dopahar|shaam|raat)\s+)?(?:\d{1,2}:\d{2}(?:\s*(?:baje|am|pm)\b)?|\d{1,2}\s*(?:baje|am|pm)\b)",
+    re.I,
+)
+LEAD_RE = re.compile(r"^(?:(?:hey\s+)?jarvis|please|bhai|yaar|remind me to|remind me|yaad dilana|ko)\b[\s,:]*", re.I)
+TAIL_RE = re.compile(r"[\s,]*(?:yaad dila(?:na|dena|do)|add kar do|schedule kar do|kar do|karna hai|karni hai|"
+                     r"jana hai|hai|please)$", re.I)
+
+
+def fallback_title_and_when(text: str):
+    """Split a sentence into (title, time phrase) without an LLM. Only trims filler at the edges."""
+    m = WHEN_RE.search(text)
+    when = m.group(0).strip() if m else ""
+    title = (text[:m.start()] + " " + text[m.end():]) if m else text
+    title = re.sub(r"\s{2,}", " ", title).strip(" ,.-")
+    for _ in range(3):
+        title = LEAD_RE.sub("", title).strip(" ,.-")
+        title = TAIL_RE.sub("", title).strip(" ,.-")
+    title = title or text.strip()
+    return title[:1].upper() + title[1:], when
+
+
 def _fallback(text: str) -> Dict[str, Any]:
     """No LLM: create an add_task proposal from the sentence using deterministic parsing."""
-    m = re.search(r"((?:aaj|kal|parson|tarson|today|tomorrow|tonight|somwar|mangal|budh|jumerat|jumma|"
-                  r"sanichar|itwar|monday|tuesday|wednesday|thursday|friday|saturday|sunday|agle hafte|next week)"
-                  r"(?:\s+(?:ko|subah|dopahar|shaam|raat|morning|evening|night))*"
-                  r"(?:\s+\d{1,2}(?::\d{2})?\s*(?:baje|am|pm))?)|(\d{1,2}(?::\d{2})?\s*(?:baje|am|pm))", text, re.I)
-    when = m.group(0) if m else ""
-    title = re.sub(re.escape(when), "", text, flags=re.I) if when else text
-    title = re.sub(r"\b(jarvis|please|yaad dila(?:na|dena)?|remind me( to)?|add kar do|kar do|hai|ka|ki|ko)\b", " ", title, flags=re.I)
-    title = re.sub(r"\s{2,}", " ", title).strip(" ,.-") or text.strip()
+    title, when = fallback_title_and_when(text)
     try:
-        p = tools.p_add_task(title[:1].upper() + title[1:], when)
+        p = tools.p_add_task(title, when)
     except ValueError:
-        p = tools.p_add_task(title[:1].upper() + title[1:], "")
+        p = tools.p_add_task(title, "")
     return {"reply": "AI abhi offline hai, lekin maine task tayyar kar diya hai — confirm kar dein.",
             "proposals": [p], "offline": True}
 

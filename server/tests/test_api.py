@@ -88,3 +88,16 @@ def test_agent_with_tool_calls(c, monkeypatch):
 def test_voice_rejects_empty_recording(c):
     r = c.post("/api/voice", headers=H, files={"audio": ("v.webm", b"x" * 26, "audio/webm")})
     assert r.status_code == 400
+
+
+@pytest.mark.parametrize("text,title,when", [
+    ("aaj shaam 7:30 ammi ko call karni hai", "Ammi ko call", "aaj shaam 7:30"),
+    ("kal subah 9 baje dentist appointment", "Dentist appointment", "kal subah 9 baje"),
+    ("parson 5pm client meeting", "Client meeting", "parson 5pm"),
+    ("jarvis remind me to pay the bill friday 6 pm", "Pay the bill", "friday 6 pm"),
+    ("gym jana hai shaam 6 baje", "Gym", "shaam 6 baje"),
+    ("passport form bharna", "Passport form bharna", ""),
+])
+def test_offline_title_and_time_split(text, title, when):
+    from jarvis.agent import fallback_title_and_when
+    assert fallback_title_and_when(text) == (title, when)

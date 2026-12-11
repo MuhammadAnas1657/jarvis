@@ -79,7 +79,10 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
     if (blob.size < 1500) { push('note', 'Recording bohat chhoti thi — mic dabaye rakhein aur bolein.'); return; }
     push('user', '🎙️ …');
     setBusy(true);
-    try { handle(await api.voice(blob)); } catch (e) { push('note', (e as Error).message); } finally { setBusy(false); }
+    try { handle(await api.voice(blob)); } catch (e) {
+      setLines((l) => l.map((x, i) => (i === l.length - 1 && x.text === '🎙️ …' ? { ...x, text: '🎙️ Awaaz bheji' } : x)));
+      push('note', (e as Error).message);
+    } finally { setBusy(false); }
   };
 
   useEffect(() => {

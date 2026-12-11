@@ -1,0 +1,88 @@
+"""Groq client (OpenAI-compatible) with key rotation.
+
+Keys come from the GROQ_API_KEYS env var (comma separated). On a 429 the key is
+cooled down and the next one is tried. Serverless instances are short-lived, so
+the cooldown map is per-instance and best-effort; we also start from a random key.
+"""
+
+from __future__ import annotations
+
+import random
+import time
+from typing import Any, Dict, List, Optional
+
+import requests
+
+from jarvis.config import get_settings
+
+_cooldown: Dict[str, float] = {}
+
+
+class LLMUnavailable(RuntimeError):
+    pass
+
+
+def _keys() -> List[str]:
+    keys = list(get_settings().groq_keys)
+    if not keys:
+        return []
+    start = random.randrange(len(keys))
+    ordered = keys[start:] + keys[:start]
+    t = time.time()
+    fresh = [k for k in ordered if _cooldown.get(k, 0) <= t]
+    return fresh or ordered
+
+
+def available() -> bool:
+    return bool(get_settings().groq_keys)
+
+
+def _request(method_path: str, *, json_body=None, files=None, data=None, timeout=45) -> Dict[str, Any]:
+    s = get_settings()
+    keys = _keys()
+    if not keys:
+        raise LLMUnavailable("No GROQ_API_KEYS configured")
+    last_err: Optional[str] = None
+    for key in keys[:8]:
+        try:
+            r = requests.post(f"{s.groq_base_url}/{method_path}", headers={"Authorization": f"Bearer {key}"},
+                              json=json_body, files=files, data=data, timeout=timeout)
+        except requests.RequestException as exc:
+            last_err = str(exc)
+            continue
+        if r.status_code == 429:
+            retry = r.headers.get("retry-after")
+            _cooldown[key] = time.time() + (float(retry) if retry and retry.replace(".", "").isdigit() else 60)
+            last_err = "rate limited"
+            continue
+        if r.status_code in (401, 403):
+            _cooldown[key] = time.time() + 3600
+            last_err = f"key rejected ({r.status_code})"
+            continue
+        if r.status_code >= 400:
+            raise LLMUnavailable(f"Groq error {r.status_code}: {r.text[:300]}")
+        return r.json()
+    raise LLMUnavailable(last_err or "All keys failed")
+
+
+def chat(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
+         temperature: float = 0.2) -> Dict[str, Any]:
+    """Returns the assistant message dict ({content, tool_calls?})."""
+    body: Dict[str, Any] = {"model": get_settings().llm_model, "messages": messages, "temperature": temperature}
+    if tools:
+        body["tools"] = tools
+        body["tool_choice"] = "auto"
+    data = _request("chat/completions", json_body=body)
+    return data["choices"][0]["message"]
+
+
+def transcribe(audio: bytes, filename: str = "voice.webm", mime: str = "audio/webm") -> str:
+    prompt = ("Roman Urdu aur English mix. Words: kal, aaj, parson, subah, dopahar, shaam, raat, baje, "
+              "gym, office, university, deadline, meeting, routine.")
+    data = _request(
+        "audio/transcriptions",
+        files={"file": (filename, audio, mime)},
+        data={"model": get_settings().stt_model, "prompt": prompt, "response_format": "json", "temperature": "0"},
+        timeout=60,
+    )
+    return (data.get("text") or "").strip()

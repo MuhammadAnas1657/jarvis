@@ -1,54 +1,33 @@
-# Python
+# secrets
+.env
+*.env
+!.env.example
+
+# python
 __pycache__/
 *.py[cod]
-*$py.class
-*.so
-.Python
-env/
-venv/
-backend/venv/
-ENV/
-build/
-develop-eggs/
-dist/
-downloads/
-eggs/
-.eggs/
-lib/
-lib64/
-parts/
-sdist/
-var/
-wheels/
-*.egg-info/
-.installed.cfg
-*.egg
-
-# Node / Frontend
-node_modules/
-frontend/node_modules/
-frontend/dist/
-mobile/node_modules/
-mobile/android/
-
-# Testing & Caches
 .pytest_cache/
-.coverage
-htmlcov/
+venv/
+.venv/
 
-# Jarvis Local Data & Audio
-data/
-inbox/
-tools/
-*.db
-*.sqlite
-*.wav
-*.mp3
-*.m4a
-*.ogg
+# node / web
+node_modules/
+web/dist/
 
-# Environment & Secrets
-.env
-backend/.env
-frontend/.env
-*.local
+# android build output (the android/ project itself is committed)
+web/android/app/build/
+web/android/build/
+web/android/.gradle/
+web/android/local.properties
+web/android/app/src/main/assets/public/
+*.apk
+
+# old v1 leftovers that may still be on disk
+/backend/
+/frontend/
+/data/
+/inbox/
+/jarvis/
+/tests/
+/server_snapshot.tgz
+.vercel

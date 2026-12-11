@@ -1,0 +1,146 @@
+"""The Jarvis agent: one LLM loop with tools, grounded in Anas's data.
+
+Flow: text (typed or transcribed) -> context (profile facts, today, week) ->
+LLM with tools -> read tools answer immediately, write tools become proposals ->
+short reply + proposal cards for the app.
+
+Without Groq keys (or if Groq fails) a deterministic fallback still turns
+"kal subah 9 baje dentist" into an add_task proposal.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from datetime import timedelta
+from typing import Any, Dict, List
+
+from jarvis import llm, repo, tools
+from jarvis.planner import WEEKDAYS, blocks_for_day, parse_dt
+
+MAX_STEPS = 6
+
+
+def _context() -> str:
+    now = repo.now()
+    profile = repo.get_profile()
+    routine = repo.list_routine()
+    done = repo.done_block_ids(now.date().isoformat())
+    today = [f"- [{b['id']}] {b['start']}-{b['end']} {b['title']}{' ✓' if b['id'] in done else ''}"
+             for b in blocks_for_day(routine, now.date())]
+    upcoming = repo.list_tasks(status="planned", start=now - timedelta(hours=12), end=now + timedelta(days=7))
+    tasks = [f"- [{t['id']}] {parse_dt(t['due']).strftime('%a %d %b %H:%M')} {t['title']}" for t in upcoming[:25]]
+    undated = [f"- [{t['id']}] {t['title']}" for t in repo.list_tasks(status="planned") if not t.get("due")][:10]
+    facts = [f"- [{f['id']}] {f['text']}" for f in profile.get("facts", [])[-40:]]
+    week = []
+    for i in range(1, 7):
+        d = now.date() + timedelta(days=i)
+        bl = blocks_for_day(routine, d)
+        week.append(f"- {WEEKDAYS[d.weekday()]} {d.isoformat()}: " +
+                    (", ".join(f"{b['start']}-{b['end']} {b['title']}" for b in bl) or "free"))
+    return "\n".join([
+        f"NOW: {now.strftime('%A %d %B %Y, %H:%M')} (Asia/Karachi)",
+        "TODAY'S ROUTINE:", *(today or ["- (none)"]),
+        "PLANNED TASKS (next 7 days):", *(tasks or ["- (none)"]),
+        *(["TASKS WITHOUT TIME:", *undated] if undated else []),
+        "REST OF WEEK:", *week,
+        "WHAT I KNOW ABOUT ANAS:", *(facts or ["- (nothing yet — learn as you go with `remember`)"]),
+    ])
+
+
+SYSTEM = """You are JARVIS, the personal routine manager and time coach of {name} (Pakistan, Asia/Karachi).
+He talks to you mostly by voice in Roman Urdu mixed with English. Reply in the same style: short, warm, direct
+(1-3 sentences, it is read on a phone). Use "aap"/"tum" naturally.
+
+Your job: keep him on his routine, plan his time, remind him, and hold him accountable.
+
+Rules:
+- Use tools for every fact about his schedule; never invent tasks, times or ids.
+- Never do date or time arithmetic yourself. Pass his own time phrase in `when` (e.g. "kal subah 9 baje",
+  "Friday 5pm"). For routine blocks give start/end as 24h HH:MM.
+- Changes (add/reschedule/complete/cancel tasks, routine edits, forgetting) become proposals that he confirms
+  with one tap. After proposing, say briefly what you prepared — do not claim it is already saved.
+- If a time is missing or ambiguous for something important, ask one short question instead of guessing.
+  If he asks to "fit it somewhere", use find_free_slots and propose the best slot.
+- When he shares something lasting about himself (goals, preferences, people, habits), call `remember`.
+- In a nightly review, save what he did/learned with `log_journal`, mark finished routine blocks with
+  `mark_block_done`, then ask for tomorrow's most important task.
+- If he is behind, be honest but encouraging; suggest the next concrete step.
+
+CONTEXT
+{context}
+"""
+
+
+def _fallback(text: str) -> Dict[str, Any]:
+    """No LLM: create an add_task proposal from the sentence using deterministic parsing."""
+    m = re.search(r"((?:aaj|kal|parson|tarson|today|tomorrow|tonight|somwar|mangal|budh|jumerat|jumma|"
+                  r"sanichar|itwar|monday|tuesday|wednesday|thursday|friday|saturday|sunday|agle hafte|next week)"
+                  r"(?:\s+(?:ko|subah|dopahar|shaam|raat|morning|evening|night))*"
+                  r"(?:\s+\d{1,2}(?::\d{2})?\s*(?:baje|am|pm))?)|(\d{1,2}(?::\d{2})?\s*(?:baje|am|pm))", text, re.I)
+    when = m.group(0) if m else ""
+    title = re.sub(re.escape(when), "", text, flags=re.I) if when else text
+    title = re.sub(r"\b(jarvis|please|yaad dila(?:na|dena)?|remind me( to)?|add kar do|kar do|hai|ka|ki|ko)\b", " ", title, flags=re.I)
+    title = re.sub(r"\s{2,}", " ", title).strip(" ,.-") or text.strip()
+    try:
+        p = tools.p_add_task(title[:1].upper() + title[1:], when)
+    except ValueError:
+        p = tools.p_add_task(title[:1].upper() + title[1:], "")
+    return {"reply": "AI abhi offline hai, lekin maine task tayyar kar diya hai — confirm kar dein.",
+            "proposals": [p], "offline": True}
+
+
+def run(text: str) -> Dict[str, Any]:
+    text = (text or "").strip()
+    if not text:
+        return {"reply": "Kuch suna nahi — dobara bolein?", "proposals": []}
+    repo.add_message("user", text)
+
+    if not llm.available():
+        out = _fallback(text)
+        repo.add_message("assistant", out["reply"])
+        return out
+
+    profile = repo.get_profile()
+    messages: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM.format(name=profile.get("name", "Anas"),
+                                                                                  context=_context())}]
+    for m in repo.recent_messages(12)[:-1]:
+        if m["role"] in ("user", "assistant") and m.get("content"):
+            messages.append({"role": m["role"], "content": m["content"]})
+    messages.append({"role": "user", "content": text})
+
+    proposals: List[Dict[str, Any]] = []
+    actions: List[Dict[str, Any]] = []
+    reply = ""
+    try:
+        for _ in range(MAX_STEPS):
+            msg = llm.chat(messages, tools=tools.TOOL_SCHEMAS)
+            calls = msg.get("tool_calls") or []
+            if not calls:
+                reply = (msg.get("content") or "").strip()
+                break
+            messages.append({"role": "assistant", "content": msg.get("content") or "", "tool_calls": calls})
+            for c in calls:
+                name = c["function"]["name"]
+                result, proposal = tools.run_tool(name, c["function"].get("arguments") or "{}")
+                if proposal:
+                    proposals.append(proposal)
+                elif name in ("remember", "log_journal", "mark_block_done") and "error" not in result:
+                    actions.append({"tool": name, "result": result})
+                messages.append({"role": "tool", "tool_call_id": c["id"], "name": name,
+                                 "content": json.dumps(result, default=str)[:6000]})
+        else:
+            reply = reply or "Maine jo ho saka tayyar kar diya."
+    except llm.LLMUnavailable as exc:
+        if proposals or actions:
+            reply = "Kuch kaam ho gaya, lekin AI beech mein ruk gaya. Neeche dekh lein."
+        else:
+            out = _fallback(text)
+            out["error"] = str(exc)
+            repo.add_message("assistant", out["reply"])
+            return out
+
+    if not reply:
+        reply = "Tayyar hai — confirm kar dein." if proposals else "Theek hai."
+    repo.add_message("assistant", reply, {"proposal_ids": [p["id"] for p in proposals]})
+    return {"reply": reply, "proposals": proposals, "actions": actions}

@@ -1,14 +1,12 @@
-# Instructions for the coding agent
+# Notes for coding agents
 
-- Read `PLAN.md` first. Work only on the current milestone, in order, and tick checkboxes as you go.
-- Do not add new features outside the current milestone. Frozen features stay frozen.
-- One UI only: `frontend/` (React). Never edit or serve anything in `legacy/`.
-- Cloud use is limited to Groq (LLM + Whisper via `jarvis/key_pool.py`). Everything else runs locally.
-  Every Groq call must keep a deterministic offline fallback.
-- Don't add email auto-sending, Home Assistant or smart-home features.
-- This project is separate from `c:\projects\temp for atarion solutions budget`. Don't modify that project.
-- Date and time computation must be deterministic code. The LLM only extracts structured data.
-- Never confirm a task or run an action without user confirmation. Scheduler nudges only notify.
-- Every new module gets tests; `pytest -q` must stay green before committing.
-- Target Windows with PowerShell and Python 3.11.
-- Write meaningful commit messages (no "abc").
+- Product: Android-first personal routine manager for one user (Anas, Asia/Karachi). Keep it simple.
+- Stack is fixed: `web/` React+Vite+Capacitor (Android only), `server/` FastAPI on Vercel, MongoDB Atlas.
+  No other servers, databases, queues or background processes.
+- Reminders are scheduled on the phone from `/api/plan`. Never add server-side timers.
+- Date/time math only in `server/jarvis/timeparse.py` / `planner.py`. The LLM extracts, code computes.
+- Agent write-actions must stay proposals that the user confirms (`tools.py`). Record-only tools are
+  limited to remember / log_journal / mark_block_done.
+- Every endpoint except `/api/health` requires the bearer token.
+- Keep tests green: `cd server && python -m pytest -q`; `cd web && npm run build`.
+- UI language: Roman Urdu, sentence case, short. Design tokens live in `web/src/styles.css`.

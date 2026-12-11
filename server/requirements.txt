@@ -1,0 +1,7 @@
+fastapi>=0.115,<1
+pydantic>=2.7,<3
+python-multipart>=0.0.9
+pymongo>=4.8,<5
+requests>=2.31
+dateparser>=1.2
+tzdata>=2024.1

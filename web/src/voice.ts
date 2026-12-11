@@ -6,7 +6,7 @@ export type Recorder = { stop: () => Promise<Blob>; cancel: () => void; level: (
 const TYPES = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4', 'audio/ogg;codecs=opus'];
 
 export async function startRecording(): Promise<Recorder> {
-  if (!navigator.mediaDevices?.getUserMedia) throw new Error('Is device par mic available nahi.');
+  if (!navigator.mediaDevices?.getUserMedia) throw new Error('No microphone available on this device.');
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true } });
   const mimeType = TYPES.find((t) => typeof MediaRecorder !== 'undefined' && MediaRecorder.isTypeSupported(t));
   const rec = new MediaRecorder(stream, mimeType ? { mimeType } : undefined);

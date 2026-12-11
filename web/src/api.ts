@@ -44,7 +44,7 @@ async function request<T>(path: string, init: RequestInit = {}, authed = true): 
   try {
     res = await fetch(`${conn.server}${path}`, { ...init, headers });
   } catch {
-    throw new ApiError(0, 'Server tak nahi pohanch saka. Internet check karein.');
+    throw new ApiError(0, 'Can\'t reach the server. Check your internet connection.');
   }
   if (!res.ok) {
     let msg = `Error ${res.status}`;

@@ -34,8 +34,8 @@ async def _auth_error(_req: Request, exc: auth.AuthError):
 async def _unhandled(_req: Request, exc: Exception):
     name = type(exc).__name__
     if "ServerSelection" in name or "AutoReconnect" in name or "NetworkTimeout" in name:
-        return JSONResponse({"detail": "Database se rabta nahi ho saka. Thori der baad try karein."}, status_code=503)
-    return JSONResponse({"detail": "Server par error aaya. Dobara try karein."}, status_code=500)
+        return JSONResponse({"detail": "Couldn't reach the database. Please try again shortly."}, status_code=503)
+    return JSONResponse({"detail": "Something went wrong on the server. Please try again."}, status_code=500)
 
 
 async def current_user(authorization: str = Header(default="")) -> CurrentUser:
@@ -46,7 +46,7 @@ async def current_user(authorization: str = Header(default="")) -> CurrentUser:
 
 async def admin_user(u: CurrentUser = Depends(current_user)) -> CurrentUser:
     if not u.is_admin:
-        raise HTTPException(403, "Sirf admin ke liye")
+        raise HTTPException(403, "Admins only")
     return u
 
 
@@ -216,8 +216,8 @@ def signup(body: SignupIn):
     u = auth.signup(body.email, body.password, body.name, body.reason)
     if u["status"] == "active":
         return {"user": u, "token": auth.issue_token(u["id"]),
-                "message": "Admin account ban gaya."}
-    return {"user": u, "message": "Account ban gaya aur review mein hai. Approve hote hi login kar sakenge."}
+                "message": "Admin account created."}
+    return {"user": u, "message": "Account created and under review. You can log in as soon as it is approved."}
 
 
 @app.post("/api/auth/login")
@@ -241,7 +241,7 @@ def change_password(body: PasswordIn):
 @app.put("/api/auth/groq-key", dependencies=Auth)
 def set_groq_key(body: GroqKeyIn):
     if user().is_admin:
-        raise HTTPException(400, "Admin server ki keys use karta hai.")
+        raise HTTPException(400, "The admin uses the server's keys.")
     auth.set_groq_key(user().uid, body.key)
     return {"ok": True}
 
@@ -274,9 +274,9 @@ def onboarding(body: OnboardingIn):
         if g.strip():
             repo.add_fact(f"Goal: {g.strip()}")
     if body.occupation.strip():
-        repo.add_fact(f"Kaam/parhai: {body.occupation.strip()}")
+        repo.add_fact(f"Occupation: {body.occupation.strip()}")
     if body.city.strip():
-        repo.add_fact(f"Sheher: {body.city.strip()}")
+        repo.add_fact(f"City: {body.city.strip()}")
     for t in body.learning[:10]:
         if t.strip():
             card = learning.add_card(t.strip())
@@ -364,17 +364,17 @@ def agent_text(body: AgentIn):
 async def agent_voice(audio: UploadFile = File(...)):
     data = await audio.read()
     if len(data) < 1000:
-        raise HTTPException(400, "Recording khaali hai — mic permission check karein aur thora lamba bolein.")
+        raise HTTPException(400, "The recording is empty. Check the microphone permission and speak a little longer.")
     if len(data) > MAX_AUDIO_BYTES:
-        raise HTTPException(413, "Recording bohat lambi hai (max ~2 min).")
+        raise HTTPException(413, "The recording is too long (max ~2 min).")
     if not llm.available():
-        raise HTTPException(503, "Voice ke liye apni Groq key Settings mein daalein. Abhi type kar dein.")
+        raise HTTPException(503, "Add your Groq key in Settings to use voice. You can type for now.")
     try:
         text = llm.transcribe(data, audio.filename or "voice.webm", audio.content_type or "audio/webm")
     except llm.LLMUnavailable as exc:
         raise HTTPException(502, f"Transcription fail: {exc}")
     if not text:
-        return {"transcript": "", "reply": "Awaaz samajh nahi aayi — dobara bolein?", "proposals": []}
+        return {"transcript": "", "reply": "I couldn't understand the audio. Try again?", "proposals": []}
     out = agent.run(text)
     out["transcript"] = text
     return out
@@ -503,7 +503,7 @@ def get_audit(date_: Optional[str] = Query(default=None, alias="date")):
 def post_audit(body: AuditIn):
     d = date.fromisoformat(body.date) if body.date else repo.now().date()
     if d > repo.now().date():
-        raise HTTPException(400, "Aane wale din ka audit nahi ho sakta.")
+        raise HTTPException(400, "You can't audit a future day.")
     return audit.submit(d, [a.model_dump() for a in body.answers], body.learned, body.tomorrow_top, body.mood)
 
 
@@ -537,7 +537,7 @@ def learning_add(body: CardIn):
 def learning_patch(card_id: str, body: CardPatch):
     c = learning.update_card(card_id, **body.model_dump())
     if not c:
-        raise HTTPException(404, "Card nahi mila")
+        raise HTTPException(404, "Card not found")
     return c
 
 
@@ -571,7 +571,7 @@ def learning_add_step(card_id: str, body: StepIn):
     except ValueError as exc:
         _bad(exc)
     if not c:
-        raise HTTPException(404, "Card nahi mila")
+        raise HTTPException(404, "Card not found")
     return c
 
 
@@ -579,7 +579,7 @@ def learning_add_step(card_id: str, body: StepIn):
 def learning_set_step(card_id: str, step_id: str, body: StepPatch):
     c = learning.set_step(card_id, step_id, body.done, body.title)
     if not c:
-        raise HTTPException(404, "Card nahi mila")
+        raise HTTPException(404, "Card not found")
     return c
 
 

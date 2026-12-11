@@ -73,16 +73,16 @@ def signup(email: str, password: str, name: str, reason: str = "") -> Dict[str, 
     email = norm_email(email)
     name = (name or "").strip()[:60]
     if not EMAIL_RE.match(email):
-        raise AuthError(400, "Email sahi nahi lag raha.")
+        raise AuthError(400, "That email doesn't look right.")
     if len(password or "") < 8:
-        raise AuthError(400, "Password kam az kam 8 characters ka ho.")
+        raise AuthError(400, "Password must be at least 8 characters.")
     if len(password) > 128:
-        raise AuthError(400, "Password bohat lamba hai.")
+        raise AuthError(400, "Password is too long.")
     if not name:
-        raise AuthError(400, "Naam likhein.")
+        raise AuthError(400, "Please enter your name.")
     db = get_db()
     if db.users.find_one({"email": email}):
-        raise AuthError(409, "Is email se account pehle se bana hua hai.")
+        raise AuthError(409, "An account with this email already exists.")
     admin = is_admin_email(email)
     doc = {
         "_id": new_id(), "email": email, "name": name,
@@ -106,17 +106,17 @@ def login(email: str, password: str) -> Dict[str, Any]:
     email = norm_email(email)
     db = get_db()
     if _locked(email):
-        raise AuthError(429, f"Bohat ghalat koshishein. {LOCK_MINUTES} minute baad try karein.")
+        raise AuthError(429, f"Too many failed attempts. Try again in {LOCK_MINUTES} minutes.")
     u = db.users.find_one({"email": email})
     ok = bool(u) and bcrypt.checkpw((password or "").encode(), u["pw_hash"].encode())
     if not ok:
         db.login_fails.insert_one({"email": email, "at": repo.now().isoformat()})
-        raise AuthError(401, "Email ya password ghalat hai.")
+        raise AuthError(401, "Wrong email or password.")
     db.login_fails.delete_many({"email": email})
     if u["status"] == "pending":
-        raise AuthError(403, "Aap ka account abhi review mein hai. Approve hote hi aap login kar sakenge.")
+        raise AuthError(403, "Your account is under review. You can log in as soon as it is approved.")
     if u["status"] != "active":
-        raise AuthError(403, "Yeh account approve nahi hua.")
+        raise AuthError(403, "This account was not approved.")
     if is_admin_email(email) and u.get("role") != "admin":  # ADMIN_EMAIL set after signup
         db.users.update_one({"_id": u["_id"]}, {"$set": {"role": "admin"}})
         u["role"] = "admin"
@@ -133,18 +133,18 @@ def issue_token(user_id: str) -> str:
 def resolve(token: str) -> CurrentUser:
     """Bearer token -> active user. Raises AuthError otherwise."""
     if not token:
-        raise AuthError(401, "Login karein.")
+        raise AuthError(401, "Please log in.")
     try:
         claims = jwt.decode(token, _secret(), algorithms=["HS256"])
     except jwt.ExpiredSignatureError:
-        raise AuthError(401, "Session khatam ho gaya. Dobara login karein.")
+        raise AuthError(401, "Your session expired. Please log in again.")
     except jwt.InvalidTokenError:
-        raise AuthError(401, "Login karein.")
+        raise AuthError(401, "Please log in.")
     u = get_db().users.find_one({"_id": claims.get("sub")})
     if not u or u["status"] != "active":
-        raise AuthError(401, "Account active nahi hai.")
+        raise AuthError(401, "This account is not active.")
     if u.get("pw_changed_at") and claims.get("iat", 0) < u["pw_changed_at"]:
-        raise AuthError(401, "Password badla gaya hai. Dobara login karein.")
+        raise AuthError(401, "Your password was changed. Please log in again.")
     is_admin = u.get("role") == "admin"
     keys = list(get_settings().groq_keys) if is_admin else []
     if not is_admin and u.get("groq_key_enc"):
@@ -158,9 +158,9 @@ def resolve(token: str) -> CurrentUser:
 def change_password(user_id: str, old: str, new: str) -> str:
     u = get_db().users.find_one({"_id": user_id})
     if not u or not bcrypt.checkpw((old or "").encode(), u["pw_hash"].encode()):
-        raise AuthError(400, "Purana password ghalat hai.")
+        raise AuthError(400, "Current password is wrong.")
     if len(new or "") < 8:
-        raise AuthError(400, "Naya password kam az kam 8 characters ka ho.")
+        raise AuthError(400, "New password must be at least 8 characters.")
     stamp = int(time.time())
     get_db().users.update_one({"_id": user_id}, {"$set": {
         "pw_hash": bcrypt.hashpw(new.encode(), bcrypt.gensalt(rounds=12)).decode(), "pw_changed_at": stamp}})
@@ -174,7 +174,7 @@ def set_groq_key(user_id: str, key: Optional[str]) -> None:
         return
     key = key.strip()
     if not re.fullmatch(r"gsk_[A-Za-z0-9]{20,}", key):
-        raise AuthError(400, "Yeh Groq key nahi lagti (gsk_ se shuru hoti hai).")
+        raise AuthError(400, "That doesn't look like a Groq key (it starts with gsk_).")
     enc = _fernet().encrypt(key.encode()).decode()
     get_db().users.update_one({"_id": user_id}, {"$set": {"groq_key_enc": enc}})
 
@@ -195,9 +195,9 @@ def set_status(user_id: str, status: str) -> Dict[str, Any]:
         raise AuthError(400, "Bad status")
     u = get_db().users.find_one({"_id": user_id})
     if not u:
-        raise AuthError(404, "User nahi mila")
+        raise AuthError(404, "User not found")
     if u.get("role") == "admin":
-        raise AuthError(400, "Admin ka status nahi badla ja sakta")
+        raise AuthError(400, "The admin's status can't be changed")
     get_db().users.update_one({"_id": user_id}, {"$set": {"status": status, "reviewed_at": repo.now().isoformat()}})
     u["status"] = status
     return public_user(u)

@@ -74,7 +74,7 @@ export async function testNotification() {
   if (!isNative()) return false;
   await ensureChannel();
   await LocalNotifications.schedule({
-    notifications: [{ id: 7, title: 'Jarvis test', body: 'Reminders isi tarah aayenge.', channelId: CHANNEL,
+    notifications: [{ id: 7, title: 'Jarvis test', body: 'This is how your reminders will look.', channelId: CHANNEL,
       schedule: { at: new Date(Date.now() + 5000), allowWhileIdle: true } }],
   });
   return true;
@@ -97,7 +97,7 @@ export async function notifyPendingUsers(count: number) {
   if (isNative() && (await notificationStatus()) === 'granted') {
     await ensureChannel();
     await LocalNotifications.schedule({
-      notifications: [{ id: 99, title: 'Naya user approval maang raha hai', body: `${count} account review mein hain. Tap karke allow karein.`,
+      notifications: [{ id: 99, title: 'New user waiting for approval', body: `${count} account${count > 1 ? 's are' : ' is'} waiting for review. Tap to approve.`,
         channelId: CHANNEL, schedule: { at: new Date(Date.now() + 1000), allowWhileIdle: true }, extra: { kind: 'admin_pending' } }],
     });
   }

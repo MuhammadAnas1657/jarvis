@@ -33,7 +33,7 @@ def resolve_date(text: Optional[str], base: Optional[datetime] = None) -> date:
     d, matched = _parse_target_date(t.lower(), base)
     if matched:
         return d
-    raise ValueError(f"Date samajh nahi aayi: '{text}'")
+    raise ValueError(f"Couldn't understand the date: '{text}'")
 
 
 def resolve_datetime(text: str, base: Optional[datetime] = None) -> Tuple[datetime, Optional[str]]:
@@ -47,7 +47,7 @@ def resolve_datetime(text: str, base: Optional[datetime] = None) -> Tuple[dateti
         return dt, None
     dt, analysis = parse_time_with_analysis(t, base_dt=base)
     if dt is None:
-        raise ValueError(f"Time samajh nahi aaya: '{text}'. User se exact din/waqt poocho.")
+        raise ValueError(f"Couldn't understand the time: '{text}'. Ask the user for the exact day/time.")
     return dt.astimezone(TZ), analysis.get("clarification")
 
 
@@ -103,13 +103,13 @@ def t_get_learning() -> Dict[str, Any]:
 # ------------------------------------------------------------ write tools -> proposals
 def p_add_learning_card(title: str, notes: str = "", level: str = "beginner") -> Dict[str, Any]:
     return repo.add_proposal("add_learning_card", {"title": title, "notes": notes, "level": level},
-                             f"Learning card: {title} (roadmap khud ban jayega)")
+                             f"New learning card: {title} (roadmap is created automatically)")
 
 
 def p_add_task(title: str, when: str = "", duration_minutes: int = 30, priority: str = "normal",
                notes: str = "") -> Dict[str, Any]:
     due, note = resolve_datetime(when) if when else (None, None)
-    summary = f"Task: {title}" + (f" — {due.strftime('%a %d %b')}, {fmt12(due)}" if due else " (bina waqt)")
+    summary = f"Task: {title}" + (f" — {due.strftime('%a %d %b')}, {fmt12(due)}" if due else " (no time)")
     if note:
         summary += f" ({note})"
     return repo.add_proposal("add_task", {"title": title, "due": due.isoformat() if due else None,
@@ -120,24 +120,24 @@ def p_add_task(title: str, when: str = "", duration_minutes: int = 30, priority:
 def p_reschedule_task(task_id: str, when: str) -> Dict[str, Any]:
     task = repo.get_task(task_id)
     if not task:
-        raise ValueError("Task id nahi mila. Pehle list_tasks chalao.")
+        raise ValueError("Task id not found. Call list_tasks first.")
     due, _ = resolve_datetime(when)
     return repo.add_proposal("reschedule_task", {"task_id": task_id, "due": due.isoformat()},
-                             f"'{task['title']}' ko {due.strftime('%a %d %b')}, {fmt12(due)} par shift karna")
+                             f"Move '{task['title']}' to {due.strftime('%a %d %b')}, {fmt12(due)}")
 
 
 def p_complete_task(task_id: str) -> Dict[str, Any]:
     task = repo.get_task(task_id)
     if not task:
-        raise ValueError("Task id nahi mila.")
-    return repo.add_proposal("complete_task", {"task_id": task_id}, f"'{task['title']}' done mark karna")
+        raise ValueError("Task id not found.")
+    return repo.add_proposal("complete_task", {"task_id": task_id}, f"Mark '{task['title']}' as done")
 
 
 def p_cancel_task(task_id: str) -> Dict[str, Any]:
     task = repo.get_task(task_id)
     if not task:
-        raise ValueError("Task id nahi mila.")
-    return repo.add_proposal("cancel_task", {"task_id": task_id}, f"'{task['title']}' cancel karna")
+        raise ValueError("Task id not found.")
+    return repo.add_proposal("cancel_task", {"task_id": task_id}, f"Cancel '{task['title']}'")
 
 
 def p_add_routine_block(day: str, title: str, start: str, end: str, category: str = "personal") -> Dict[str, Any]:
@@ -153,28 +153,28 @@ def p_update_routine_block(block_id: str, title: str = None, start: str = None, 
                            day: str = None) -> Dict[str, Any]:
     blocks = {b["id"]: b for b in repo.list_routine()}
     if block_id not in blocks:
-        raise ValueError("Block id nahi mila. Pehle get_routine chalao.")
+        raise ValueError("Block id not found. Call get_routine first.")
     b = blocks[block_id]
     changes = {k: v for k, v in {"title": title, "start": start, "end": end, "day": day}.items() if v}
     desc = ", ".join(f"{k}: {v}" for k, v in changes.items())
     return repo.add_proposal("update_routine_block", {"block_id": block_id, **changes},
-                             f"Routine '{b['title']}' ({b['day']}) badalna — {desc}")
+                             f"Change routine '{b['title']}' ({b['day']}): {desc}")
 
 
 def p_remove_routine_block(block_id: str) -> Dict[str, Any]:
     blocks = {b["id"]: b for b in repo.list_routine()}
     if block_id not in blocks:
-        raise ValueError("Block id nahi mila.")
+        raise ValueError("Block id not found.")
     b = blocks[block_id]
     return repo.add_proposal("remove_routine_block", {"block_id": block_id},
-                             f"Routine se hatana: {b['title']} ({b['day']} {fmt12(b['start'])})")
+                             f"Remove from routine: {b['title']} ({b['day']} {fmt12(b['start'])})")
 
 
 def p_forget(fact_id: str) -> Dict[str, Any]:
     facts = {f["id"]: f for f in repo.get_profile().get("facts", [])}
     if fact_id not in facts:
-        raise ValueError("Fact id nahi mila.")
-    return repo.add_proposal("forget", {"fact_id": fact_id}, f"Bhool jana: {facts[fact_id]['text']}")
+        raise ValueError("Fact id not found.")
+    return repo.add_proposal("forget", {"fact_id": fact_id}, f"Forget: {facts[fact_id]['text']}")
 
 
 # ------------------------------------------------------------ record-only tools (no confirmation)

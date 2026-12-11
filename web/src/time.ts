@@ -36,7 +36,7 @@ export function addDays(iso: string, n: number) {
 export function duration(min: number) {
   const h = Math.floor(min / 60), m = min % 60;
   if (!h) return `${m} min`;
-  if (!m) return h === 1 ? '1 ghanta' : `${h} ghante`;
+  if (!m) return h === 1 ? '1 hour' : `${h} hours`;
   return `${h}h ${m}m`;
 }
 
@@ -51,9 +51,9 @@ export function skyAt(min: number) {
 }
 
 export function greeting(min: number) {
-  if (min < 300) return 'Raat bohat ho gayi';
-  if (min < 720) return 'Subah bakhair';
-  if (min < 1020) return 'Dopahar ka waqt';
-  if (min < 1200) return 'Shaam ho gayi';
-  return 'Raat ka waqt';
+  if (min < 300) return 'Up late';
+  if (min < 720) return 'Good morning';
+  if (min < 1020) return 'Good afternoon';
+  if (min < 1200) return 'Good evening';
+  return 'Good night';
 }

@@ -89,7 +89,7 @@ def submit(d: date, answers: List[Dict[str, Any]], learned: str = "", tomorrow_t
     top_task = None
     if tomorrow_top.strip():
         top_task = repo.add_task(tomorrow_top.strip(), at_time(d + timedelta(days=1), "09:00"), priority="high",
-                                 notes="Kal ka sab se zaroori kaam (audit se)")
+                                 notes="Tomorrow's top priority (from your audit)")
     doc = {"uid": uid(), "date": ds, "items": applied, "counts": counts, "score": score,
            "learned": learned.strip()[:2000], "tomorrow_top": tomorrow_top.strip()[:200],
            "mood": int(mood) if mood else None, "at": repo.now().isoformat()}

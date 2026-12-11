@@ -27,12 +27,12 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me
 
   const setField = <K extends keyof S>(k: K, v: S[K]) => setS((x) => (x ? { ...x, [k]: v } : x));
 
-  const save = async (msg = 'Save ho gaya') => {
+  const save = async (msg = 'Saved') => {
     if (!s) return;
     try {
       await api.saveSettings(name.trim() || null, s);
       const n = await syncNudges();
-      toast(isNative() ? `${msg} · ${n} reminders set` : msg);
+      toast(isNative() ? `${msg}. ${n} reminders scheduled` : msg);
       onMeChanged();
     } catch (e) { toast((e as Error).message); }
   };
@@ -48,14 +48,14 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me
       <header className="head">
         <div>
           <h1 className="display h-day">Settings</h1>
-          <p className="h-sub">{me.user.email}{me.user.role === 'admin' ? ' · admin' : ''}{p?.streak ? ` · ${p.streak} din ki audit streak` : ''}</p>
+          <p className="h-sub">{me.user.email}{me.user.role === 'admin' ? ' · admin' : ''}{p?.streak ? ` · ${p.streak}-day audit streak` : ''}</p>
         </div>
       </header>
-      {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Dobara</button></div>}
+      {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Retry</button></div>}
 
       <div className="row-btns mobile-only" style={{ marginTop: 18 }}>
-        <button className="btn" onClick={() => onOpen('audit')}>Raat ka audit</button>
-        {me.user.role === 'admin' && <button className="btn" onClick={() => onOpen('admin')}>Users approve karo</button>}
+        <button className="btn" onClick={() => onOpen('audit')}>Nightly audit</button>
+        {me.user.role === 'admin' && <button className="btn" onClick={() => onOpen('admin')}>Approve users</button>}
       </div>
 
       <h2 className="h-section">Theme</h2>
@@ -73,91 +73,91 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me
       {!isNative() && apk && (
         <>
           <h2 className="h-section">Mobile app</h2>
-          <p className="muted" style={{ marginTop: 0 }}>Reminders phone par waqt se bajte hain. APK install karein (Settings mein "unknown apps" allow karna parega), phir isi account se login.</p>
-          <a className="btn primary" href={apk}><IconPhone /> Android app download karo</a>
+          <p className="muted" style={{ marginTop: 0 }}>Reminders ring on time on your phone. Install the APK (allow "install unknown apps" when asked), then log in with this account.</p>
+          <a className="btn primary" href={apk}><IconPhone /> Download the Android app</a>
         </>
       )}
 
       <h2 className="h-section">Profile</h2>
-      <label className="field"><span>Naam</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
+      <label className="field"><span>Name</span><input className="input" value={name} onChange={(e) => setName(e.target.value)} /></label>
 
       <h2 className="h-section">Reminders</h2>
-      {!isNative() && <p className="muted" style={{ marginTop: 0 }}>Reminders Android app mein bajte hain. Browser mein sirf plan dikhta hai.</p>}
+      {!isNative() && <p className="muted" style={{ marginTop: 0 }}>Reminders ring in the Android app. In the browser you only see the plan.</p>}
       {isNative() && notif !== 'granted' && (
-        <div className="banner"><span className="grow">Notifications band hain, is liye reminders nahi aayenge.</span>
-          <button className="btn primary" onClick={async () => { const ok = await requestNotifications(); setNotif(await notificationStatus()); if (ok) toast(`${await syncNudges()} reminders set ho gaye`); }}>On karo</button></div>
+        <div className="banner"><span className="grow">Notifications are off, so reminders won't ring.</span>
+          <button className="btn primary" onClick={async () => { const ok = await requestNotifications(); setNotif(await notificationStatus()); if (ok) toast(`${await syncNudges()} reminders scheduled`); }}>Turn on</button></div>
       )}
       {isNative() && notif === 'granted' && (
         <p className="muted" style={{ marginTop: 0 }}>
-          Agle 7 din ke reminders phone par set hain{lastSync ? ` (last sync ${new Date(lastSync).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })})` : ''}.{' '}
-          <button className="chip" onClick={async () => { await testNotification(); toast('5 second mein test aayega'); }}>Test bhejo</button>
+          Reminders for the next 7 days are on this phone{lastSync ? ` (last synced ${new Date(lastSync).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })})` : ''}.{' '}
+          <button className="chip" onClick={async () => { await testNotification(); toast('A test reminder arrives in 5 seconds'); }}>Send test</button>
         </p>
       )}
       {s && (
         <>
           <div className="row2">
-            <label className="field"><span>Jaagna</span><input className="input" type="time" value={s.wake_time} onChange={(e) => setField('wake_time', e.target.value)} /></label>
-            <label className="field"><span>Sona</span><input className="input" type="time" value={s.sleep_time} onChange={(e) => setField('sleep_time', e.target.value)} /></label>
-            <label className="field"><span>Subah ka plan</span><input className="input" type="time" value={s.morning_plan} onChange={(e) => setField('morning_plan', e.target.value)} /></label>
-            <label className="field"><span>Raat ka audit</span><input className="input" type="time" value={s.nightly_review} onChange={(e) => setField('nightly_review', e.target.value)} /></label>
+            <label className="field"><span>Wake up</span><input className="input" type="time" value={s.wake_time} onChange={(e) => setField('wake_time', e.target.value)} /></label>
+            <label className="field"><span>Sleep</span><input className="input" type="time" value={s.sleep_time} onChange={(e) => setField('sleep_time', e.target.value)} /></label>
+            <label className="field"><span>Morning plan</span><input className="input" type="time" value={s.morning_plan} onChange={(e) => setField('morning_plan', e.target.value)} /></label>
+            <label className="field"><span>Nightly audit</span><input className="input" type="time" value={s.nightly_review} onChange={(e) => setField('nightly_review', e.target.value)} /></label>
             <label className="field"><span>Check-in</span><input className="input" type="time" value={s.midday_checkin} onChange={(e) => setField('midday_checkin', e.target.value)} /></label>
-            <label className="field"><span>Block se pehle (min)</span><input className="input" type="number" min={0} max={120} value={s.block_lead_minutes} onChange={(e) => setField('block_lead_minutes', Number(e.target.value))} /></label>
+            <label className="field"><span>Minutes before a block</span><input className="input" type="number" min={0} max={120} value={s.block_lead_minutes} onChange={(e) => setField('block_lead_minutes', Number(e.target.value))} /></label>
             <label className="field"><span>Weekly review</span>
               <select className="input" value={s.weekly_review_day} onChange={(e) => setField('weekly_review_day', e.target.value)}>{WEEKDAYS.map((d) => <option key={d}>{d}</option>)}</select>
             </label>
-            <label className="field"><span>Waqt</span><input className="input" type="time" value={s.weekly_review_time} onChange={(e) => setField('weekly_review_time', e.target.value)} /></label>
+            <label className="field"><span>Time</span><input className="input" type="time" value={s.weekly_review_time} onChange={(e) => setField('weekly_review_time', e.target.value)} /></label>
           </div>
-          <label className="switch"><span>Saare reminders on</span>
+          <label className="switch"><span>All reminders on</span>
             <input type="checkbox" checked={s.nudges_enabled} onChange={(e) => setField('nudges_enabled', e.target.checked)} style={{ width: 24, height: 24 }} />
           </label>
 
-          <h2 className="h-section">Seekhne ka dhancha</h2>
+          <h2 className="h-section">Learning schedule</h2>
           <div className="row2">
-            <label className="field"><span>Roz kitne minute</span><input className="input" type="number" min={10} max={240} value={s.learning_minutes} onChange={(e) => setField('learning_minutes', Number(e.target.value))} /></label>
-            <label className="field"><span>Kis waqt</span><input className="input" type="time" value={s.learning_time} onChange={(e) => setField('learning_time', e.target.value)} /></label>
+            <label className="field"><span>Minutes per day</span><input className="input" type="number" min={10} max={240} value={s.learning_minutes} onChange={(e) => setField('learning_minutes', Number(e.target.value))} /></label>
+            <label className="field"><span>Time of day</span><input className="input" type="time" value={s.learning_time} onChange={(e) => setField('learning_time', e.target.value)} /></label>
           </div>
-          <div className="dpills daypills" role="group" aria-label="Seekhne ke din">
+          <div className="dpills daypills" role="group" aria-label="Learning days">
             {WEEKDAYS.map((d) => (
               <button key={d} className="daypill" aria-pressed={s.learning_days.includes(d)}
                 onClick={() => setField('learning_days', s.learning_days.includes(d) ? s.learning_days.filter((x) => x !== d) : [...s.learning_days, d])}>{d.slice(0, 2)}</button>
             ))}
           </div>
-          <button className="btn primary wide" style={{ marginTop: 14 }} onClick={() => save()}>Settings save karo</button>
+          <button className="btn primary wide" style={{ marginTop: 14 }} onClick={() => save()}>Save settings</button>
         </>
       )}
 
       {me.user.role !== 'admin' && (
         <>
-          <h2 className="h-section">AI (voice aur agent)</h2>
+          <h2 className="h-section">AI (voice and assistant)</h2>
           <p className="muted" style={{ marginTop: 0 }}>
-            {me.llm ? 'Aap ki Groq key lagi hui hai — voice aur smart agent chal rahe hain.' : 'Voice aur smart agent ke liye apni muft Groq key daalein (console.groq.com → API Keys). Key encrypt karke rakhi jati hai.'}
+            {me.llm ? 'Your Groq key is active, so voice and the smart assistant are on.' : 'Add your free Groq key (console.groq.com → API Keys) to use voice and the smart assistant. The key is stored encrypted.'}
           </p>
           <div style={{ display: 'flex', gap: 8 }}>
             <input className="input" type="password" autoComplete="off" value={key} onChange={(e) => setKey(e.target.value)} placeholder="gsk_…" />
             <button className="btn primary" disabled={!key.trim()} onClick={async () => {
-              try { await api.setGroqKey(key.trim()); setKey(''); toast('Key save ho gayi'); onMeChanged(); } catch (e) { toast((e as Error).message); }
+              try { await api.setGroqKey(key.trim()); setKey(''); toast('Key saved'); onMeChanged(); } catch (e) { toast((e as Error).message); }
             }}>Save</button>
           </div>
-          {me.llm && <button className="btn ghost" style={{ marginTop: 10 }} onClick={async () => { await api.deleteGroqKey(); toast('Key hata di'); onMeChanged(); }}>Key hatao</button>}
+          {me.llm && <button className="btn ghost" style={{ marginTop: 10 }} onClick={async () => { await api.deleteGroqKey(); toast('Key removed'); onMeChanged(); }}>Remove key</button>}
         </>
       )}
 
       <h2 className="h-section">Password</h2>
       <div className="row2">
-        <input className="input" type="password" autoComplete="current-password" placeholder="Purana" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} />
-        <input className="input" type="password" autoComplete="new-password" placeholder="Naya (8+)" value={pw.nw} onChange={(e) => setPw({ ...pw, nw: e.target.value })} />
+        <input className="input" type="password" autoComplete="current-password" placeholder="Current password" value={pw.old} onChange={(e) => setPw({ ...pw, old: e.target.value })} />
+        <input className="input" type="password" autoComplete="new-password" placeholder="New password (8+)" value={pw.nw} onChange={(e) => setPw({ ...pw, nw: e.target.value })} />
       </div>
       <button className="btn" style={{ marginTop: 10 }} disabled={!pw.old || pw.nw.length < 8} onClick={async () => {
-        try { const r = await api.changePassword(pw.old, pw.nw); conn.setToken(r.token); setPw({ old: '', nw: '' }); toast('Password badal gaya'); }
+        try { const r = await api.changePassword(pw.old, pw.nw); conn.setToken(r.token); setPw({ old: '', nw: '' }); toast('Password changed'); }
         catch (e) { toast((e as Error).message); }
-      }}>Password badlo</button>
+      }}>Change password</button>
 
-      <h2 className="h-section">Jarvis ko yaad hai</h2>
-      {p && p.facts.length === 0 && <div className="empty"><b>Abhi kuch nahi</b>Baat karte hue batao, jaise "main raat ko parhna pasand karta hoon".</div>}
+      <h2 className="h-section">What Jarvis remembers</h2>
+      {p && p.facts.length === 0 && <div className="empty"><b>Nothing yet</b>Tell Jarvis things about you, like "I prefer studying at night".</div>}
       <ul className="list">
         {p?.facts.slice().reverse().map((f) => (
           <li key={f.id}><span className="grow">{f.text}</span>
-            <button className="fact-x" aria-label={`Bhool jao: ${f.text}`} onClick={async () => {
+            <button className="fact-x" aria-label={`Forget: ${f.text}`} onClick={async () => {
               try { await api.deleteFact(f.id); setP((x) => x && { ...x, facts: x.facts.filter((y) => y.id !== f.id) }); } catch (e) { toast((e as Error).message); }
             }}><IconX size={18} /></button></li>
         ))}
@@ -170,7 +170,7 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me
         </>
       )}
 
-      <button className="btn ghost wide" style={{ marginTop: 30 }} onClick={() => { if (window.confirm('Logout karein?')) onLogout(); }}>Logout</button>
+      <button className="btn ghost wide" style={{ marginTop: 30 }} onClick={() => { if (window.confirm('Log out?')) onLogout(); }}>Log out</button>
     </main>
   );
 }

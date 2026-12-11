@@ -1,4 +1,5 @@
 import { ReactNode, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { IconX } from './icons';
 
 export function Sheet({ title, onClose, children, footer }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode }) {
@@ -7,7 +8,8 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
     window.addEventListener('keydown', k);
     return () => window.removeEventListener('keydown', k);
   }, [onClose]);
-  return (
+  // Rendered into <body> so no animated/transformed parent can trap its fixed position.
+  return createPortal(
     <>
       <div className="scrim" onClick={onClose} />
       <section className="sheet" role="dialog" aria-modal="true" aria-label={title}>
@@ -19,6 +21,7 @@ export function Sheet({ title, onClose, children, footer }: { title: string; onC
         <div className="sheet-body">{children}</div>
         {footer}
       </section>
-    </>
+    </>,
+    document.body,
   );
 }

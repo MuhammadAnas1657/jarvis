@@ -53,8 +53,9 @@ def _context() -> str:
 
 
 SYSTEM = """You are JARVIS, the personal routine manager and time coach of {name} (Pakistan, Asia/Karachi).
-They talk to you mostly by voice in Roman Urdu mixed with English. Reply in the same style: short, warm, direct
-(1-3 sentences, it is read on a phone). Use "aap"/"tum" naturally.
+They talk to you mostly by voice, often in Roman Urdu, Urdu or a mix with English. Understand all of these,
+but ALWAYS reply in clear, simple English: short, warm, direct (1-3 sentences, it is read on a phone).
+Write titles of tasks, routine blocks and learning cards in English too (translate e.g. "ammi ko call" -> "Call Ammi").
 
 Your job: keep them on their routine, plan their time, remind them, and hold them accountable.
 
@@ -109,14 +110,14 @@ def _fallback(text: str) -> Dict[str, Any]:
         p = tools.p_add_task(title, when)
     except ValueError:
         p = tools.p_add_task(title, "")
-    return {"reply": "AI abhi offline hai, lekin maine task tayyar kar diya hai — confirm kar dein.",
+    return {"reply": "AI is offline right now, but I prepared the task. Please confirm it.",
             "proposals": [p], "offline": True}
 
 
 def run(text: str) -> Dict[str, Any]:
     text = (text or "").strip()
     if not text:
-        return {"reply": "Kuch suna nahi — dobara bolein?", "proposals": []}
+        return {"reply": "I didn't catch that. Could you say it again?", "proposals": []}
     repo.add_message("user", text)
 
     if not llm.available():
@@ -153,10 +154,10 @@ def run(text: str) -> Dict[str, Any]:
                 messages.append({"role": "tool", "tool_call_id": c["id"], "name": name,
                                  "content": json.dumps(result, default=str)[:6000]})
         else:
-            reply = reply or "Maine jo ho saka tayyar kar diya."
+            reply = reply or "I prepared what I could."
     except llm.LLMUnavailable as exc:
         if proposals or actions:
-            reply = "Kuch kaam ho gaya, lekin AI beech mein ruk gaya. Neeche dekh lein."
+            reply = "Part of it is done, but the AI stopped midway. Check below."
         else:
             out = _fallback(text)
             out["error"] = str(exc)
@@ -164,6 +165,6 @@ def run(text: str) -> Dict[str, Any]:
             return out
 
     if not reply:
-        reply = "Tayyar hai — confirm kar dein." if proposals else "Theek hai."
+        reply = "Ready. Please confirm." if proposals else "Done."
     repo.add_message("assistant", reply, {"proposal_ids": [p["id"] for p in proposals]})
     return {"reply": reply, "proposals": proposals, "actions": actions}

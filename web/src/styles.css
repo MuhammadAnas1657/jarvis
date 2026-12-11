@@ -435,3 +435,104 @@ button { cursor: pointer; }
 a.btn { text-decoration: none; color: var(--ink); }
 a.btn.primary { color: var(--on-ink); }
 a.btn.accent { color: var(--saffron-ink); }
+
+/* =====================================================================
+   MOTION — one moment per action. Everything here is disabled by the global
+   prefers-reduced-motion rule at the top of this file.
+   ===================================================================== */
+:root { --ease-out: cubic-bezier(.2, .8, .2, 1); --spring: cubic-bezier(.34, 1.56, .64, 1); }
+
+/* screen change: a short rise, keyed on the tab so it runs on navigation only */
+.screen-anim { animation: screen-in .28s var(--ease-out) both; }
+@keyframes screen-in { from { opacity: 0; transform: translateY(8px); } }
+
+/* logo: draws itself on the landing page and the splash */
+.logo .seg { fill: none; }
+.logo-draw .seg { stroke-dasharray: 1; stroke-dashoffset: 1; animation: logo-draw .55s var(--ease-out) forwards; }
+.logo-draw .s2 { animation-delay: .35s; }
+.logo-draw .s3 { animation-delay: .7s; }
+.logo-draw .now { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: dot-in .45s var(--spring) 1.15s forwards; }
+@keyframes logo-draw { to { stroke-dashoffset: 0; } }
+@keyframes dot-in { to { transform: scale(1); } }
+.splash { min-height: 100%; display: grid; place-items: center; }
+
+/* check buttons: the tick draws and the circle pops */
+.check svg .draw { stroke-dasharray: 22; stroke-dashoffset: 22; transition: stroke-dashoffset .25s var(--ease-out); }
+.check.on svg .draw { stroke-dashoffset: 0; }
+.check.on { animation: pop .32s var(--spring); }
+.check:not(.on):hover { border-color: var(--done); }
+.check:not(.on):hover svg { opacity: .35; color: var(--done); }
+.check:not(.on):hover svg .draw { stroke-dashoffset: 0; }
+@keyframes pop { 0% { transform: scale(.85); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
+
+/* "now" on the timeline is live */
+.now-row .dot { animation: now-pulse 2.4s ease-in-out infinite; }
+@keyframes now-pulse { 0%, 100% { box-shadow: 0 0 0 2px var(--saffron); } 50% { box-shadow: 0 0 0 7px color-mix(in srgb, var(--saffron) 22%, transparent); } }
+
+/* interactive icons */
+.ic { transition: transform .3s var(--spring); }
+.ic-sun .rays { transform-origin: 12px 12px; transition: transform .6s var(--ease-out); }
+.ic-gear .cog { transform-origin: 12px 12px; transition: transform .7s var(--ease-out); }
+.ic-moon { transform-origin: 12px 12px; }
+.ic-moon .star { opacity: 0; transition: opacity .25s; }
+.ic-book .page { transform-origin: 12px 13px; transition: transform .35s var(--ease-out); }
+.ic-week .tick { stroke-dasharray: 12; stroke-dashoffset: 12; transition: stroke-dashoffset .35s var(--ease-out); }
+.ic-users .second { transition: transform .3s var(--spring); }
+.ic-phone .arrow { transition: transform .3s var(--spring); }
+button:hover > .ic-sun .rays, [aria-current='page'] > .ic-sun .rays { transform: rotate(45deg); }
+button:hover > .ic-gear .cog, [aria-current='page'] > .ic-gear .cog { transform: rotate(90deg); }
+button:hover > .ic-moon, [aria-current='page'] > .ic-moon { transform: rotate(-14deg); }
+button:hover > .ic-moon .star, [aria-current='page'] > .ic-moon .star { opacity: 1; }
+button:hover > .ic-book .page, [aria-current='page'] > .ic-book .page { transform: scaleX(.2); }
+button:hover > .ic-week .tick, [aria-current='page'] > .ic-week .tick { stroke-dashoffset: 0; }
+button:hover > .ic-users .second, [aria-current='page'] > .ic-users .second { transform: translateX(1.5px); }
+a:hover > .ic-phone .arrow, button:hover > .ic-phone .arrow { transform: translateY(1.5px); }
+.nav button[aria-current='page'] .ic { animation: icon-hop .4s var(--spring); }
+@keyframes icon-hop { 0% { transform: translateY(0); } 40% { transform: translateY(-4px); } 100% { transform: translateY(0); } }
+
+/* mic button: breathes while the talk sheet is closed, presses in when tapped */
+.nav .mic-fab { transition: transform .2s var(--spring); }
+.nav .mic-fab:active { transform: scale(.92); }
+.nav .mic-fab::after { content: ''; position: absolute; inset: -6px; border-radius: 50%; border: 2px solid var(--saffron); opacity: 0; animation: mic-breathe 3.2s ease-out infinite; pointer-events: none; }
+.nav .mic-fab { position: relative; }
+@keyframes mic-breathe { 0% { transform: scale(.9); opacity: .55; } 70%, 100% { transform: scale(1.25); opacity: 0; } }
+.side .talk-btn { transition: transform .2s var(--spring), box-shadow .2s; }
+.side .talk-btn:hover { transform: translateY(-1px); }
+
+/* voice level bars while recording */
+.levels { display: flex; align-items: center; gap: 3px; height: 22px; }
+.levels i { width: 4px; border-radius: 2px; background: var(--brick); transition: height .08s linear; }
+
+/* lists and cards that appear because of an action */
+.prop { animation: rise .3s var(--ease-out) both; }
+.msg { animation: msg-in .22s var(--ease-out) both; }
+@keyframes msg-in { from { opacity: 0; transform: translateY(6px) scale(.98); } }
+.toast { animation: toast-in .3s var(--spring) both; }
+@keyframes toast-in { from { opacity: 0; transform: translate(-50%, 12px); } }
+.prog i, .week-meter .fill, .bars i { transition: width .7s var(--ease-out), height .7s var(--ease-out); }
+.road li { transition: opacity .2s; }
+.road li.done .st { transition: color .3s; }
+.seg button { transition: background .18s, color .18s, border-color .18s, transform .15s var(--spring); }
+.seg button:active { transform: scale(.95); }
+.swatch { transition: transform .2s var(--spring), box-shadow .2s; }
+.swatch:hover { transform: translateY(-3px); }
+.btn { transition: background .18s, color .18s, border-color .18s, transform .15s var(--spring); }
+.lc { transition: background .18s; border-radius: 10px; }
+.lc:hover { background: var(--paper-2); }
+
+/* landing: one orchestrated entrance */
+.l-hero h1 .w { display: inline-block; opacity: 0; transform: translateY(14px); animation: word-in .5s var(--ease-out) forwards; }
+@keyframes word-in { to { opacity: 1; transform: none; } }
+.l-hero .fade { opacity: 0; animation: word-in .5s var(--ease-out) forwards; }
+.l-phone .tl-row { opacity: 0; animation: row-in .45s var(--ease-out) forwards; }
+@keyframes row-in { from { opacity: 0; transform: translateX(10px); } to { opacity: 1; transform: none; } }
+.l-phone .now-line { height: 3px; border-radius: 2px; background: var(--saffron); transform-origin: left; transform: scaleX(0); animation: grow-x .6s var(--ease-out) 1.8s forwards; }
+@keyframes grow-x { to { transform: scaleX(1); } }
+.l-feat .fi { width: 44px; height: 44px; border-radius: 12px; display: grid; place-items: center; background: var(--paper-2); margin-bottom: 12px; }
+.l-feat:hover .fi .ic { transform: scale(1.15) rotate(-6deg); }
+.msg.typing { display: flex; gap: 5px; padding: 12px 4px; }
+.msg.typing span { width: 7px; height: 7px; border-radius: 50%; background: var(--moss); animation: typing 1s ease-in-out infinite; }
+.msg.typing span:nth-child(2) { animation-delay: .15s; }
+.msg.typing span:nth-child(3) { animation-delay: .3s; }
+@keyframes typing { 0%, 100% { opacity: .3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
+.tl-anim { animation: row-in .4s var(--ease-out) both; }

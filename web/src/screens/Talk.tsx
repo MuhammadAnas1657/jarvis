@@ -8,9 +8,9 @@ import { Recorder, startRecording } from '../voice';
 type Line = { id: string; role: 'user' | 'assistant' | 'note'; text: string };
 
 const STARTERS: Record<string, string[]> = {
-  default: ['Aaj ka plan kya hai?', 'Kal subah 9 baje dentist', 'Is hafte gym ke liye time nikalo'],
-  nightly_review: ['Aaj office aur gym dono ho gaye', 'Aaj kuch khaas nahi hua', 'Kal ka sab se zaroori kaam?'],
-  weekly_review: ['Is hafte kaisa raha?', 'Agle hafte ke 3 goals'],
+  default: ["What's my plan today?", 'Kal subah 9 baje dentist', 'Find time for the gym this week'],
+  nightly_review: ['Office and gym both done today', 'Nothing special today', "What's most important tomorrow?"],
+  weekly_review: ['How did this week go?', 'Three goals for next week'],
 };
 
 export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => void; onChanged: () => void; autoRecord?: boolean; mode?: string }) {
@@ -49,9 +49,9 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
     if (r.transcript) setLines((l) => l.map((x, i) => (i === l.length - 1 && x.role === 'user' && x.text === '🎙️ …' ? { ...x, text: r.transcript! } : x)));
     push('assistant', r.reply);
     for (const a of r.actions ?? []) {
-      if (a.tool === 'remember') push('note', 'Yaad rakh liya');
-      if (a.tool === 'log_journal') push('note', 'Journal mein likh diya');
-      if (a.tool === 'mark_block_done') push('note', 'Routine block done mark ho gaya');
+      if (a.tool === 'remember') push('note', 'Remembered');
+      if (a.tool === 'log_journal') push('note', 'Saved to your journal');
+      if (a.tool === 'mark_block_done') push('note', 'Routine block marked done');
     }
     if (r.proposals.length) setProposals((p) => [...p, ...r.proposals.filter((x) => !p.some((y) => y.id === x.id))]);
     if ((r.actions ?? []).length) onChanged();
@@ -68,7 +68,7 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
 
   const startRec = async () => {
     try { setRec(await startRecording()); } catch (e) {
-      push('note', `Mic nahi chala: ${(e as Error).message}. Settings mein mic permission dein, ya type kar dein.`);
+      push('note', `Microphone didn't start: ${(e as Error).message}. Allow microphone access in settings, or type instead.`);
     }
   };
   const stopRec = async () => {
@@ -76,11 +76,11 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
     const r = rec;
     setRec(null);
     const blob = await r.stop();
-    if (blob.size < 1500) { push('note', 'Recording bohat chhoti thi — mic dabaye rakhein aur bolein.'); return; }
+    if (blob.size < 1500) { push('note', 'That recording was too short. Speak a little longer.'); return; }
     push('user', '🎙️ …');
     setBusy(true);
     try { handle(await api.voice(blob)); } catch (e) {
-      setLines((l) => l.map((x, i) => (i === l.length - 1 && x.text === '🎙️ …' ? { ...x, text: '🎙️ Awaaz bheji' } : x)));
+      setLines((l) => l.map((x, i) => (i === l.length - 1 && x.text === '🎙️ …' ? { ...x, text: '🎙️ Voice message' } : x)));
       push('note', (e as Error).message);
     } finally { setBusy(false); }
   };
@@ -95,17 +95,18 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
 
   return (
     <Sheet
-      title={mode === 'nightly_review' ? 'Raat ka review' : 'Bolo'}
+      title={mode === 'nightly_review' ? 'Nightly review' : 'Talk to Jarvis'}
       onClose={() => { rec?.cancel(); onClose(); }}
       footer={
         <div className="talk-bar">
-          <textarea rows={1} value={text} placeholder={rec ? `Sun raha hoon… ${secs}s` : 'Likho ya mic dabao'} disabled={!!rec}
+          {rec && <div className="levels" aria-hidden>{[0.5, 0.8, 1, 0.7, 0.45].map((k, i) => <i key={i} style={{ height: `${6 + level * 16 * k}px` }} />)}</div>}
+          <textarea rows={1} value={text} placeholder={rec ? `Listening… ${secs}s` : 'Type or tap the mic'} disabled={!!rec}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); send(text); } }} aria-label="Message" />
           {text.trim() && !rec ? (
-            <button className="rec" onClick={() => send(text)} disabled={busy} aria-label="Bhejo"><IconSend /></button>
+            <button className="rec" onClick={() => send(text)} disabled={busy} aria-label="Send"><IconSend /></button>
           ) : (
-            <button className={`rec ${rec ? 'live' : ''}`} onClick={rec ? stopRec : startRec} disabled={busy} aria-label={rec ? 'Recording roko aur bhejo' : 'Bol kar batao'}>
+            <button className={`rec ${rec ? 'live' : ''}`} onClick={rec ? stopRec : startRec} disabled={busy} aria-label={rec ? 'Stop and send' : 'Speak'}>
               {rec && <span className="ring" style={{ transform: `scale(${1 + level * 0.5})` }} />}
               {rec ? <IconStop /> : <IconMic size={26} />}
             </button>
@@ -116,12 +117,12 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
       <div className="chat" aria-live="polite">
         {lines.length === 0 && !busy && (
           <>
-            <p className="hint">Roman Urdu ya English, jaise marzi bolo.</p>
+            <p className="hint">Speak or type in English, Urdu or Roman Urdu. Jarvis replies in English.</p>
             <div className="chips">{starters.map((s) => <button key={s} className="chip" onClick={() => send(s)}>{s}</button>)}</div>
           </>
         )}
         {lines.map((l) => <div key={l.id} className={`msg ${l.role}`}>{l.text}</div>)}
-        {busy && <div className="msg note">Jarvis soch raha hai…</div>}
+        {busy && <div className="msg note typing" aria-label="Jarvis is thinking"><span /><span /><span /></div>}
       </div>
       <Proposals items={proposals} onDone={() => { api.today().then((d) => setProposals(d.proposals)).catch(() => {}); onChanged(); }} />
       <div ref={end} />

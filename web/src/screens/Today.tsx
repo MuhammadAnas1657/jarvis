@@ -62,12 +62,12 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
     try { await api.blockDone(b.id, date, !b.done); } catch (e) { toast((e as Error).message); load(); }
   };
   const finishTask = async (t: Task) => {
-    try { await api.patchTask(t.id, { status: 'done' }); toast(`"${t.title}" ho gaya`); onChanged(); }
+    try { await api.patchTask(t.id, { status: 'done' }); toast(`Done: ${t.title}`); onChanged(); }
     catch (e) { toast((e as Error).message); }
   };
 
   const nowRow = (
-    <div className="now-row" key="now" aria-label={`Abhi ${now.hhmm}`}>
+    <div className="now-row" key="now" aria-label={`Now ${now.hhmm}`}>
       <span className="t">{fmt(now.hhmm)}</span><span className="dot" /><span className="rule" />
     </div>
   );
@@ -80,38 +80,38 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
           <p className="h-sub">{isToday ? `${greeting(now.minutes)}, ${longDate(date)}` : longDate(date)}</p>
         </div>
         <div className="daynav">
-          <button className="iconbtn" aria-label="Raat ka audit" onClick={onOpenAudit}><IconMoon size={20} /></button>
-          <button className="iconbtn" aria-label="Pichla din" onClick={() => setDate(addDays(date, -1))}><IconLeft /></button>
-          <button className="iconbtn" aria-label="Agla din" onClick={() => setDate(addDays(date, 1))}><IconRight /></button>
+          <button className="iconbtn" aria-label="Nightly audit" onClick={onOpenAudit}><IconMoon size={20} /></button>
+          <button className="iconbtn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}><IconLeft /></button>
+          <button className="iconbtn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}><IconRight /></button>
         </div>
       </header>
-      {!isToday && <button className="chip" style={{ marginTop: 12 }} onClick={() => setDate(now.date)}>Aaj par wapas</button>}
+      {!isToday && <button className="chip" style={{ marginTop: 12 }} onClick={() => setDate(now.date)}>Back to today</button>}
       {isToday && week && week.total > 0 && (
-        <div className="week-meter" aria-label={`Is hafte routine ${week.percent} percent`}>
-          <span>Is hafta</span>
+        <div className="week-meter" aria-label={`Routine this week ${week.percent} percent`}>
+          <span>This week</span>
           <span className="track"><span className="fill" style={{ display: 'block', width: `${week.percent}%` }} /></span>
           <span className="num">{week.done}/{week.total}</span>
         </div>
       )}
 
-      {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Dobara</button></div>}
+      {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Retry</button></div>}
       {day && <Proposals items={day.proposals} onDone={onChanged} />}
 
       {isToday && day && !day.audit_done && now.minutes >= 17 * 60 && (
         <div className="audit-cta">
-          <div className="grow"><b>Raat ka audit baqi hai</b><div className="muted">2 minute: kya hua, kya reh gaya, kal kya karna hai.</div></div>
-          <button className="btn primary" onClick={onOpenAudit}>Audit karo</button>
+          <div className="grow"><b>Your nightly audit is waiting</b><div className="muted">2 minutes: what got done, what slipped, what moves to tomorrow.</div></div>
+          <button className="btn primary" onClick={onOpenAudit}>Start audit</button>
         </div>
       )}
 
       {isToday && day?.learning && (
         <div className="today-learn">
           <div className="grow">
-            <div className="muted" style={{ fontSize: 14 }}>Aaj seekhna · {day.learning.card}</div>
+            <div className="muted" style={{ fontSize: 14 }}>Learn today: {day.learning.card}</div>
             <button className="linkbtn" style={{ padding: 0, textAlign: 'left', textDecoration: 'none', fontSize: 17 }} onClick={onOpenLearning}>{day.learning.step}</button>
           </div>
-          <button className="check" aria-label={`${day.learning.step} done karo`} onClick={async () => {
-            try { await api.setStep(day.learning!.card_id, day.learning!.step_id, true); toast('Step ho gaya — shabash'); onChanged(); }
+          <button className="check" aria-label={`Mark ${day.learning.step} done`} onClick={async () => {
+            try { await api.setStep(day.learning!.card_id, day.learning!.step_id, true); toast('Step done. Nice work!'); onChanged(); }
             catch (e) { toast((e as Error).message); }
           }}><IconCheck /></button>
         </div>
@@ -119,12 +119,12 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
 
       {isToday && day && day.overdue.length > 0 && (
         <>
-          <h2 className="h-section">Reh gaya</h2>
+          <h2 className="h-section">Overdue</h2>
           <ul className="list">
             {day.overdue.map((t) => (
               <li key={t.id}>
                 <div className="grow"><div className="blk-title">{t.title}</div><div className="blk-meta alert-line">{t.due && `${longDate(t.due.slice(0, 10))}, ${fmt(isoHHMM(t.due))} ${ampm(isoHHMM(t.due))}`}</div></div>
-                <button className="check" aria-label={`${t.title} done`} onClick={() => finishTask(t)}><IconCheck /></button>
+                <button className="check" aria-label={`Mark ${t.title} done`} onClick={() => finishTask(t)}><IconCheck /></button>
               </li>
             ))}
           </ul>
@@ -134,7 +134,7 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
       {!day && !err && <div aria-busy="true">{[0, 1, 2, 3].map((i) => <div className="skeleton" key={i} style={{ width: `${90 - i * 12}%` }} />)}</div>}
 
       {day && rows.length === 0 && (
-        <div className="empty"><b>Din khaali hai</b>Mic dabao aur bolo, jaise "kal 5 baje gym".</div>
+        <div className="empty"><b>Nothing planned yet</b>Tap the mic and say something like "gym tomorrow at 5" or "kal 5 baje gym".</div>
       )}
 
       {day && rows.length > 0 && (
@@ -146,9 +146,9 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
             return (
               <Fragment key={key}>
                 {i === nowIndex && nowRow}
-                <div className="tl-time">{fmt(r.start)}<small>{ampm(r.start)}</small></div>
+                <div className="tl-time tl-anim" style={{ animationDelay: `${i * 40}ms` }}>{fmt(r.start)}<small>{ampm(r.start)}</small></div>
                 <div className="tl-sky" style={{ background: `linear-gradient(${c1}, ${skyAt(toMin(r.end))[0] ?? c2})`, opacity: r.kind === 'gap' ? 0.35 : 1 }} />
-                <div className={`tl-item ${r.kind === 'gap' ? 'gap' : ''}`}>
+                <div className={`tl-item tl-anim ${r.kind === 'gap' ? 'gap' : ''}`} style={{ animationDelay: `${i * 40}ms` }}>
                   {r.kind === 'block' && (
                     <div className={`blk ${r.block.done ? 'done' : ''} ${past ? 'past' : ''}`}>
                       <div className="body">
@@ -156,21 +156,21 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
                         <div className="blk-meta">{fmt(r.block.start)}–{fmt(r.block.end)} {ampm(r.block.end)} · {duration(toMin(r.block.end) - toMin(r.block.start))}</div>
                       </div>
                       <button className={`check ${r.block.done ? 'on' : ''}`} aria-pressed={!!r.block.done}
-                        aria-label={`${r.block.title} ${r.block.done ? 'done hai' : 'done mark karo'}`} onClick={() => toggleBlock(r.block)}><IconCheck /></button>
+                        aria-label={`${r.block.title}: ${r.block.done ? 'done' : 'mark done'}`} onClick={() => toggleBlock(r.block)}><IconCheck /></button>
                     </div>
                   )}
                   {r.kind === 'task' && (
                     <div className={`blk ${past ? 'past' : ''}`}>
                       <div className="body">
-                        <p className="blk-title"><span className={`tag-task ${r.task.priority === 'high' ? 'tag-high' : ''}`}>{r.task.priority === 'high' ? 'Zaroori' : 'Task'}</span>{r.task.title}</p>
+                        <p className="blk-title"><span className={`tag-task ${r.task.priority === 'high' ? 'tag-high' : ''}`}>{r.task.priority === 'high' ? 'Priority' : 'Task'}</span>{r.task.title}</p>
                         {r.task.notes && <div className="blk-meta">{r.task.notes}</div>}
                       </div>
-                      <button className="check" aria-label={`${r.task.title} done mark karo`} onClick={() => finishTask(r.task)}><IconCheck /></button>
+                      <button className="check" aria-label={`Mark ${r.task.title} done`} onClick={() => finishTask(r.task)}><IconCheck /></button>
                     </div>
                   )}
                   {r.kind === 'gap' && (
                     <button className="gap-btn" onClick={() => setAdding({ when: `${date}T${r.start}:00+05:00`, label: `${fmt(r.start)} ${ampm(r.start)}` })}>
-                      <b>{duration(r.slot.minutes)} free</b> — yahan kuch rakhna hai?
+                      <b>{duration(r.slot.minutes)} free</b>. Add something here?
                     </button>
                   )}
                 </div>
@@ -183,11 +183,11 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
 
       {day && day.inbox.length > 0 && (
         <>
-          <h2 className="h-section">Bina waqt ke kaam</h2>
+          <h2 className="h-section">Anytime tasks</h2>
           <ul className="list">
             {day.inbox.map((t) => (
               <li key={t.id}><div className="grow blk-title">{t.title}</div>
-                <button className="check" aria-label={`${t.title} done`} onClick={() => finishTask(t)}><IconCheck /></button></li>
+                <button className="check" aria-label={`Mark ${t.title} done`} onClick={() => finishTask(t)}><IconCheck /></button></li>
             ))}
           </ul>
         </>
@@ -195,7 +195,7 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
 
       {day && day.done_tasks.length > 0 && (
         <>
-          <h2 className="h-section">Ho gaya</h2>
+          <h2 className="h-section">Completed</h2>
           <ul className="list">{day.done_tasks.map((t) => <li key={t.id} className="muted">{t.title}</li>)}</ul>
         </>
       )}
@@ -212,15 +212,15 @@ function QuickAdd({ when, label, onClose, onSaved }: { when: string; label: stri
   const save = async () => {
     if (!title.trim()) return;
     setBusy(true);
-    try { await api.addTask(title.trim(), when); toast('Task add ho gaya'); onSaved(); }
+    try { await api.addTask(title.trim(), when); toast('Task added'); onSaved(); }
     catch (e) { toast((e as Error).message); setBusy(false); }
   };
   return (
-    <Sheet title={`${label} par`} onClose={onClose}>
-      <label className="field"><span>Kya karna hai?</span>
-        <input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder="Jaise: React course ka module 3" />
+    <Sheet title={`At ${label}`} onClose={onClose}>
+      <label className="field"><span>What do you want to do?</span>
+        <input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder="e.g. React course, module 3" />
       </label>
-      <button className="btn primary wide" disabled={busy || !title.trim()} onClick={save}>Task add karo</button>
+      <button className="btn primary wide" disabled={busy || !title.trim()} onClick={save}>Add task</button>
     </Sheet>
   );
 }

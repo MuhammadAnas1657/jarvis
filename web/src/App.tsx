@@ -13,7 +13,7 @@ import { Settings } from './screens/Settings';
 import { Talk } from './screens/Talk';
 import { Today } from './screens/Today';
 import { applyTheme, restoreTheme } from './theme';
-import { IconBook, IconGear, IconMe, IconMic, IconMoon, IconPhone, IconSun, IconUsers, IconWeek, Mark } from './ui/icons';
+import { IconBook, IconGear, IconMe, IconMic, IconMoon, IconPhone, IconSun, IconUsers, IconWeek, Logo } from './ui/icons';
 import { ToastProvider, useToast } from './ui/toast';
 
 type Tab = 'today' | 'routine' | 'audit' | 'learning' | 'settings' | 'admin';
@@ -64,7 +64,7 @@ function Root() {
 
   const logout = () => { conn.logout(); setMe(null); go(isNative() ? 'login' : 'landing'); };
 
-  if (checking) return <div className="auth"><Mark /></div>;
+  if (checking) return <div className="splash"><Logo size={72} animate /></div>;
 
   if (!me) {
     if (route === 'landing') return <Landing go={go} />;
@@ -99,7 +99,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
       try {
         const r = await api.adminUsers('pending');
         setPending(r.pending);
-        if (await notifyPendingUsers(r.pending)) toast(`${r.pending} naya user approval maang raha hai`);
+        if (await notifyPendingUsers(r.pending)) toast(`${r.pending} new ${r.pending === 1 ? 'user is' : 'users are'} waiting for approval`);
       } catch { /* offline */ }
     };
     check();
@@ -126,10 +126,10 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
   const open = (t: Tab) => { setTab(t); window.scrollTo(0, 0); };
 
   const NAV: { id: Tab; label: string; icon: ReactNode; show: boolean }[] = [
-    { id: 'today', label: 'Aaj', icon: <IconSun />, show: true },
+    { id: 'today', label: 'Today', icon: <IconSun />, show: true },
     { id: 'routine', label: 'Routine', icon: <IconWeek />, show: true },
     { id: 'audit', label: 'Audit', icon: <IconMoon />, show: true },
-    { id: 'learning', label: 'Seekhna', icon: <IconBook />, show: true },
+    { id: 'learning', label: 'Learning', icon: <IconBook />, show: true },
     { id: 'settings', label: 'Settings', icon: <IconGear />, show: true },
     { id: 'admin', label: 'Users', icon: <IconUsers />, show: isAdmin },
   ];
@@ -137,40 +137,42 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
   return (
     <div className="shell">
       <aside className="side" aria-label="Main">
-        <div className="brand"><Mark className="" /> Jarvis</div>
+        <div className="brand"><Logo size={34} /> Jarvis</div>
         {NAV.filter((n) => n.show).map((n) => (
           <button key={n.id} className="nav-item" aria-current={tab === n.id ? 'page' : undefined} onClick={() => open(n.id)}>
             {n.icon}{n.label}{n.id === 'admin' && pending > 0 && <span className="badge">{pending}</span>}
           </button>
         ))}
-        <button className="talk-btn" onClick={() => setTalk({ auto: false })}><IconMic /> Jarvis se bolo</button>
+        <button className="talk-btn" onClick={() => setTalk({ auto: false })}><IconMic /> Talk to Jarvis</button>
         <div className="spacer" />
         <div className="who">{me.name || me.user.name}<br />{me.user.email}</div>
       </aside>
 
       <div className="main-col app">
-        {!isNative() && apk && <div className="topbar"><a className="topbar-dl" href={apk}><IconPhone /> Mobile app download</a></div>}
+        {!isNative() && apk && <div className="topbar"><a className="topbar-dl" href={apk}><IconPhone /> Get the mobile app</a></div>}
         {isAdmin && pending > 0 && tab !== 'admin' && (
           <div className="banner" style={{ margin: '12px 20px 0' }} role="status">
-            <span className="grow">{pending} naya user approval ka intezar kar raha hai.</span>
-            <button className="btn primary" onClick={() => open('admin')}>Dekho</button>
+            <span className="grow">{pending} new {pending === 1 ? 'user is' : 'users are'} waiting for approval.</span>
+            <button className="btn primary" onClick={() => open('admin')}>Review</button>
           </div>
         )}
+        <div key={tab} className="screen-anim">
         {tab === 'today' && <Today refreshKey={rk} onChanged={changed} week={week} onOpenAudit={() => open('audit')} onOpenLearning={() => open('learning')} />}
         {tab === 'routine' && <Routine refreshKey={rk} onChanged={changed} />}
         {tab === 'audit' && <Audit refreshKey={rk} onChanged={changed} />}
         {tab === 'learning' && <Learning refreshKey={rk} onChanged={changed} />}
         {tab === 'settings' && <Settings me={me} refreshKey={rk} onLogout={onLogout} onMeChanged={() => { reloadMe(); changed(); }} onOpen={open} />}
         {tab === 'admin' && isAdmin && <Admin refreshKey={rk} onChanged={changed} />}
+        </div>
 
         <nav className="nav" aria-label="Main">
           <div className="nav-inner">
-            <button aria-current={tab === 'today' ? 'page' : undefined} onClick={() => open('today')}><IconSun />Aaj</button>
+            <button aria-current={tab === 'today' ? 'page' : undefined} onClick={() => open('today')}><IconSun />Today</button>
             <button aria-current={tab === 'routine' ? 'page' : undefined} onClick={() => open('routine')}><IconWeek />Routine</button>
-            <button className="mic-fab" aria-label="Jarvis se bolo" onClick={() => setTalk({ auto: true })}><IconMic size={30} /></button>
-            <button aria-current={tab === 'learning' ? 'page' : undefined} onClick={() => open('learning')}><IconBook />Seekhna</button>
+            <button className="mic-fab" aria-label="Talk to Jarvis" onClick={() => setTalk({ auto: true })}><IconMic size={30} /></button>
+            <button aria-current={tab === 'learning' ? 'page' : undefined} onClick={() => open('learning')}><IconBook />Learning</button>
             <button aria-current={tab === 'settings' || tab === 'admin' || tab === 'audit' ? 'page' : undefined} onClick={() => open('settings')}>
-              <IconMe />Main{isAdmin && pending > 0 && <span className="badge">{pending}</span>}
+              <IconMe />Me{isAdmin && pending > 0 && <span className="badge">{pending}</span>}
             </button>
           </div>
         </nav>

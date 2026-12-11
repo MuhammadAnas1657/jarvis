@@ -1,15 +1,33 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { api, AuditDay, AuditSaved, AuditStatus } from '../api';
 import { useToast } from '../ui/toast';
 import { ampm, fmt, longDate } from '../time';
 
 const OPTIONS: { s: AuditStatus; label: string }[] = [
-  { s: 'done', label: 'Ho gaya' }, { s: 'partial', label: 'Aadha' }, { s: 'missed', label: 'Nahi hua' }, { s: 'tomorrow', label: 'Kal' },
+  { s: 'done', label: 'Done' }, { s: 'partial', label: 'Partly' }, { s: 'missed', label: 'Missed' }, { s: 'tomorrow', label: 'Tomorrow' },
 ];
 const GROUPS: { kind: string; title: string }[] = [
-  { kind: 'block', title: 'Routine' }, { kind: 'task', title: 'Tasks' }, { kind: 'learning', title: 'Seekhna' },
+  { kind: 'block', title: 'Routine' }, { kind: 'task', title: 'Tasks' }, { kind: 'learning', title: 'Learning' },
 ];
 const keyOf = (kind: string, id: string) => `${kind}:${id}`;
+
+function CountUp({ value }: { value: number }) {
+  const [v, setV] = useState(0);
+  const from = useRef(0);
+  useEffect(() => {
+    const start = performance.now(), a = from.current, reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (reduce) { setV(value); from.current = value; return; }
+    let raf = 0;
+    const step = (t: number) => {
+      const k = Math.min(1, (t - start) / 700), e = 1 - Math.pow(1 - k, 3);
+      setV(Math.round(a + (value - a) * e));
+      if (k < 1) raf = requestAnimationFrame(step); else from.current = value;
+    };
+    raf = requestAnimationFrame(step);
+    return () => cancelAnimationFrame(raf);
+  }, [value]);
+  return <>{v}</>;
+}
 
 export function Audit({ refreshKey, onChanged }: { refreshKey: number; onChanged: () => void }) {
   const [day, setDay] = useState<AuditDay | null>(null);
@@ -49,7 +67,7 @@ export function Audit({ refreshKey, onChanged }: { refreshKey: number; onChanged
       const answers = day.items.filter((i) => ans[keyOf(i.kind, i.id)]).map((i) => ({ kind: i.kind, id: i.id, status: ans[keyOf(i.kind, i.id)] }));
       const r = await api.submitAudit({ date: day.date, answers, learned, tomorrow_top: top, mood });
       setResult(r);
-      toast('Audit save ho gaya');
+      toast('Audit saved');
       onChanged();
       setHistory((await api.audits()).audits);
       window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -63,24 +81,24 @@ export function Audit({ refreshKey, onChanged }: { refreshKey: number; onChanged
     <main className="screen">
       <header className="head">
         <div>
-          <h1 className="display h-day">Raat ka audit</h1>
-          <p className="h-sub">{day ? `${day.weekday}, ${longDate(day.date)}` : '…'} · {day?.streak ? `${day.streak} din ki streak` : 'Aaj se streak shuru karo'}</p>
+          <h1 className="display h-day">Nightly audit</h1>
+          <p className="h-sub">{day ? `${day.weekday}, ${longDate(day.date)}` : '…'} · {day?.streak ? `${day.streak}-day streak` : 'Start your streak today'}</p>
         </div>
       </header>
-      {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Dobara</button></div>}
+      {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Retry</button></div>}
 
       {shown && (
         <section aria-live="polite" style={{ marginTop: 12 }}>
-          <div className="score"><span className="v num">{shown.score}%</span><span className="muted">aaj ka score</span></div>
+          <div className="score"><span className="v num"><CountUp value={shown.score} />%</span><span className="muted">today's score</span></div>
           <p className="muted" style={{ margin: 0 }}>
-            {shown.counts.done} ho gaye, {shown.counts.partial} aadhe, {shown.counts.missed} nahi hue, {shown.counts.tomorrow} kal par.
-            {result?.tomorrow_top && ` Kal ka sab se zaroori kaam subah 9 baje ki list mein daal diya.`}
+            {shown.counts.done} done, {shown.counts.partial} partly, {shown.counts.missed} missed, {shown.counts.tomorrow} moved to tomorrow.
+            {result?.tomorrow_top && ` Tomorrow's top priority is on your list for 9 am.`}
           </p>
         </section>
       )}
 
       {day && day.items.length === 0 && !result && (
-        <div className="empty"><b>Aaj audit ke liye kuch nahi</b>Na routine block tha na task. Neeche likh do aaj kya kiya aur kya seekha.</div>
+        <div className="empty"><b>Nothing to review today</b>No routine blocks or tasks. Write below what you did and learned.</div>
       )}
 
       {day && GROUPS.map((g) => {
@@ -95,10 +113,10 @@ export function Audit({ refreshKey, onChanged }: { refreshKey: number; onChanged
                 <div className="au-item" key={k}>
                   <div className="t">{it.title}</div>
                   <div className="m">
-                    {it.overdue ? <span className="alert-line">Pehle se reh gaya</span> : it.time ? `${fmt(it.time)} ${ampm(it.time)}` : ''}
+                    {it.overdue ? <span className="alert-line">Overdue</span> : it.time ? `${fmt(it.time)} ${ampm(it.time)}` : ''}
                     {it.card ? ` · ${it.card}` : ''}
                   </div>
-                  <div className="seg" role="group" aria-label={`${it.title}: kya hua?`}>
+                  <div className="seg" role="group" aria-label={`${it.title}: how did it go?`}>
                     {OPTIONS.map((o) => (
                       <button key={o.s} data-s={o.s} aria-pressed={ans[k] === o.s} onClick={() => setAns((a) => ({ ...a, [k]: o.s }))}>{o.label}</button>
                     ))}
@@ -112,24 +130,24 @@ export function Audit({ refreshKey, onChanged }: { refreshKey: number; onChanged
 
       {day && (
         <>
-          <h2 className="h-section">Aaj kya seekha?</h2>
-          <textarea className="textarea" value={learned} onChange={(e) => setLearned(e.target.value)} placeholder="Do teen lines kaafi hain. Journal mein save hoga." />
-          <h2 className="h-section">Kal ka sab se zaroori kaam</h2>
-          <input className="input" value={top} onChange={(e) => setTop(e.target.value)} placeholder="Jaise: client ko proposal bhejna" />
-          <h2 className="h-section">Din kaisa raha?</h2>
-          <div className="moods" role="group" aria-label="Mood 1 se 5">
+          <h2 className="h-section">What did you learn today?</h2>
+          <textarea className="textarea" value={learned} onChange={(e) => setLearned(e.target.value)} placeholder="Two or three lines are enough. Saved to your journal." />
+          <h2 className="h-section">Tomorrow's top priority</h2>
+          <input className="input" value={top} onChange={(e) => setTop(e.target.value)} placeholder="e.g. Send the proposal to the client" />
+          <h2 className="h-section">How was your day?</h2>
+          <div className="moods" role="group" aria-label="Mood from 1 to 5">
             {[1, 2, 3, 4, 5].map((m) => <button key={m} aria-pressed={mood === m} onClick={() => setMood(m)}>{m}</button>)}
           </div>
           <button className="btn primary wide big" style={{ marginTop: 24 }} disabled={busy} onClick={submit}>
-            {busy ? 'Save ho raha hai…' : day.saved || result ? 'Audit update karo' : `Audit save karo${day.items.length ? ` (${answered}/${day.items.length})` : ''}`}
+            {busy ? 'Saving…' : day.saved || result ? 'Update audit' : `Save audit${day.items.length ? ` (${answered}/${day.items.length})` : ''}`}
           </button>
         </>
       )}
 
       {last7.length > 0 && (
         <>
-          <h2 className="h-section">Pichle audits</h2>
-          <div className="bars" aria-label="Pichle dino ke scores">
+          <h2 className="h-section">Recent audits</h2>
+          <div className="bars" aria-label="Scores of recent days">
             {last7.map((a) => (
               <div key={a.date} title={`${a.date}: ${a.score}%`}>
                 <i style={{ height: `${Math.max(3, a.score * 0.7)}px` }} />

@@ -89,4 +89,4 @@ def test_audit_cannot_be_for_future(c, H):
 def test_plan_includes_learning_nudge(c, H):
     c.post("/api/learning", headers=H, json={"title": "Go language"})
     nudges = c.get("/api/plan?days=2", headers=H).json()["nudges"]
-    assert any(n["kind"] == "learning" and "Aaj ka step" in n["body"] for n in nudges)
+    assert any(n["kind"] == "learning" and "Today's step" in n["body"] for n in nudges)

@@ -144,15 +144,15 @@ def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any
         lines.append(f"{fmt12(b['start'])} {b.get('title', '')}")
     for t in day_tasks:
         lines.append(f"{fmt12(parse_dt(t['due']))} {t.get('title', '')}")
-    body = " · ".join(lines) if lines else "Aaj koi fixed block nahi — din khud plan karo."
-    nudges.append(Nudge(f"morning:{ds}", "morning_plan", f"Good morning {owner} — {weekday} ka plan", body,
+    body = " · ".join(lines) if lines else "No fixed blocks today. Plan your day."
+    nudges.append(Nudge(f"morning:{ds}", "morning_plan", f"Good morning{', ' + owner if owner else ''}: your {weekday} plan", body,
                         at_time(day, s["morning_plan"])))
 
     lead_b = int(s["block_lead_minutes"])
     for b in blocks:
         nudges.append(Nudge(
-            f"block:{ds}:{b.get('id')}", "block_start", f"{lead_b} min mein: {b.get('title', '')}",
-            f"{fmt12(b['start'])}–{fmt12(b.get('end') or b['start'])}. Tayyar ho jao.",
+            f"block:{ds}:{b.get('id')}", "block_start", f"In {lead_b} min: {b.get('title', '')}",
+            f"{fmt12(b['start'])}–{fmt12(b.get('end') or b['start'])}. Get ready.",
             at_time(day, b["start"]) - timedelta(minutes=lead_b), {"block_id": b.get("id")}))
 
     lead_t = int(s["task_lead_minutes"])
@@ -166,22 +166,22 @@ def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any
     checkin = at_time(day, s["midday_checkin"])
     started = [b for b in blocks if at_time(day, b["start"]) <= checkin]
     if started:
-        nudges.append(Nudge(f"checkin:{ds}", "midday_checkin", "Check-in: din kaisa ja raha hai?",
-                            "Jo blocks ho gaye unhein done mark kar do — ya bas bol do.", checkin))
+        nudges.append(Nudge(f"checkin:{ds}", "midday_checkin", "Check-in: how is your day going?",
+                            "Mark the blocks you finished, or just tell Jarvis.", checkin))
 
     if learning_step and weekday in (s.get("learning_days") or WEEKDAYS):
-        nudges.append(Nudge(f"learn:{ds}", "learning", f"Seekhne ka waqt ({int(s['learning_minutes'])} min)",
-                            f"Aaj ka step: {learning_step}", at_time(day, s["learning_time"])))
+        nudges.append(Nudge(f"learn:{ds}", "learning", f"Learning time ({int(s['learning_minutes'])} min)",
+                            f"Today's step: {learning_step}", at_time(day, s["learning_time"])))
 
-    nudges.append(Nudge(f"night:{ds}", "nightly_review", "Raat ka audit (2 min)",
-                        "Aaj ke kaam: kya hua, kya reh gaya, kal kya karna hai? Tap karo aur audit karo.",
+    nudges.append(Nudge(f"night:{ds}", "nightly_review", "Nightly audit (2 min)",
+                        "What got done, what slipped, what moves to tomorrow? Tap to audit your day.",
                         at_time(day, s["nightly_review"])))
 
     if weekday.lower() == str(s["weekly_review_day"]).lower():
         ws = week_stats or {}
         nudges.append(Nudge(f"week:{ds}", "weekly_review", "Weekly review",
-                            f"Is hafte routine: {ws.get('done', 0)}/{ws.get('total', 0)} blocks ({ws.get('percent', 0)}%). "
-                            "Agle hafte ke 3 goals bolo.", at_time(day, s["weekly_review_time"])))
+                            f"This week: {ws.get('done', 0)}/{ws.get('total', 0)} routine blocks ({ws.get('percent', 0)}%). "
+                            "Set 3 goals for next week.", at_time(day, s["weekly_review_time"])))
 
     nudges.sort(key=lambda n: n.at)
     return nudges

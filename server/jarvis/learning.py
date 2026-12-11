@@ -22,12 +22,12 @@ from jarvis.db import clean, get_db, new_id
 LEVELS = {"beginner": 0, "intermediate": 1, "advanced": 2}
 
 TEMPLATE_STEPS = [
-    "Basics samjho: 1 achha intro video ya article",
-    "Core concepts ke notes banao",
-    "Chhota example khud likho / karo",
-    "5-10 practice sawal ya exercises",
-    "Mini project banao",
-    "Revise karo aur kisi ko samjhao",
+    "Understand the basics: one good intro video or article",
+    "Write notes on the core concepts",
+    "Build a small example yourself",
+    "Do 5-10 practice exercises",
+    "Build a mini project",
+    "Revise and explain it to someone",
 ]
 
 
@@ -58,7 +58,7 @@ def get_card(card_id: str) -> Optional[Dict[str, Any]]:
 def add_card(title: str, notes: str = "", level: str = "beginner", steps: Optional[List[str]] = None) -> Dict[str, Any]:
     title = (title or "").strip()[:120]
     if not title:
-        raise ValueError("Card ka naam likhein.")
+        raise ValueError("Please enter a card title.")
     last = list(get_db().learning.find(_q()).sort("order", -1).limit(1))
     doc = {"_id": new_id(), "uid": uid(), "title": title, "notes": (notes or "").strip()[:2000],
            "level": level if level in LEVELS else "beginner", "status": "active",
@@ -90,7 +90,7 @@ def delete_card(card_id: str) -> bool:
 def add_step(card_id: str, title: str) -> Optional[Dict[str, Any]]:
     title = (title or "").strip()[:160]
     if not title:
-        raise ValueError("Step likhein.")
+        raise ValueError("Please enter a step.")
     get_db().learning.update_one(_q({"_id": card_id}), {"$push": {"steps": {"id": new_id(), "title": title, "done": False}}})
     return get_card(card_id)
 
@@ -166,7 +166,7 @@ def arrange() -> Dict[str, Any]:
     listing = "\n".join(f"- id={c['id']} | {c['title']} | level={c['level']} | notes={c['notes'][:200]}" for c in cards)
     data = _ask_json(
         "You order learning topics so that prerequisites come first and momentum is kept. "
-        'Reply only JSON: {"order": [ids...], "reasons": {"<id>": "<one short Roman Urdu reason>"}}. Use every id exactly once.',
+        'Reply only JSON: {"order": [ids...], "reasons": {"<id>": "<one short English reason>"}}. Use every id exactly once.',
         f"Topics:\n{listing}",
     )
     ids = [c["id"] for c in cards]
@@ -185,12 +185,12 @@ def arrange() -> Dict[str, Any]:
 def generate_roadmap(card_id: str, replace: bool = False) -> Dict[str, Any]:
     card = get_card(card_id)
     if not card:
-        raise ValueError("Card nahi mila.")
+        raise ValueError("Card not found.")
     if card["steps"] and not replace:
         return {"card": card, "by": "existing"}
     data = _ask_json(
         "You design short, practical learning roadmaps. Reply only JSON: "
-        '{"steps": ["...", "..."]} with 5 to 10 concrete steps, each under 12 words, simple English or Roman Urdu, '
+        '{"steps": ["...", "..."]} with 5 to 10 concrete steps, each under 12 words, in simple English, '
         "ordered from first to last, each doable in one or two study sessions.",
         f"Topic: {card['title']}\nLevel: {card['level']}\nNotes: {card['notes']}",
     )

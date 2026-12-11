@@ -86,7 +86,7 @@ def chat(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] =
 
 
 def transcribe(audio: bytes, filename: str = "voice.webm", mime: str = "audio/webm") -> str:
-    prompt = ("Roman Urdu aur English mix. Words: kal, aaj, parson, subah, dopahar, shaam, raat, baje, "
+    prompt = ("Roman Urdu, Urdu and English mix. Words: kal, aaj, parson, subah, dopahar, shaam, raat, baje, "
               "gym, office, university, deadline, meeting, routine.")
     data = _request(
         "audio/transcriptions",

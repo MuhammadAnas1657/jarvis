@@ -16,10 +16,20 @@ import requests
 from jarvis.config import get_settings
 
 _cooldown: Dict[str, float] = {}
+_gone: set = set()  # chat models Groq says are retired
 
 
 class LLMUnavailable(RuntimeError):
     pass
+
+
+class LLMBadRequest(LLMUnavailable):
+    """Groq answered 4xx for this request (bad model, unsupported option…), not a key problem."""
+
+    def __init__(self, status: int, text: str):
+        super().__init__(f"Groq error {status}: {text[:300]}")
+        self.status = status
+        self.text = text
 
 
 def _user_keys() -> List[str]:
@@ -77,8 +87,11 @@ def _request(method_path: str, *, json_body=None, files=None, data=None, timeout
             _cooldown[key] = time.time() + 3600
             last_err = f"key rejected ({r.status_code})"
             continue
+        if r.status_code >= 500:
+            last_err = f"Groq error {r.status_code}"
+            continue
         if r.status_code >= 400:
-            raise LLMUnavailable(f"Groq error {r.status_code}: {r.text[:300]}")
+            raise LLMBadRequest(r.status_code, r.text)
         return r.json()
     raise LLMUnavailable(last_err or "All keys failed")
 
@@ -86,14 +99,40 @@ def _request(method_path: str, *, json_body=None, files=None, data=None, timeout
 def chat(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
          temperature: float = 0.2, json_mode: bool = False) -> Dict[str, Any]:
     """Returns the assistant message dict ({content, tool_calls?})."""
-    body: Dict[str, Any] = {"model": get_settings().llm_model, "messages": messages, "temperature": temperature}
-    if json_mode:
-        body["response_format"] = {"type": "json_object"}
-    if tools:
-        body["tools"] = tools
-        body["tool_choice"] = "auto"
-    data = _request("chat/completions", json_body=body)
-    return data["choices"][0]["message"]
+    s = get_settings()
+    models = [s.llm_model] + [m for m in s.llm_fallbacks if m != s.llm_model]
+    use_json = json_mode
+    last: Optional[LLMBadRequest] = None
+    for model in models:
+        if model in _gone:
+            continue
+        for _attempt in range(3):
+            body: Dict[str, Any] = {"model": model, "messages": messages, "temperature": temperature}
+            if model.startswith("openai/gpt-oss"):
+                body["reasoning_effort"] = "low"  # quick answers; planning does not need long thinking
+            if use_json:
+                body["response_format"] = {"type": "json_object"}
+            if tools:
+                body["tools"] = tools
+                body["tool_choice"] = "auto"
+            try:
+                data = _request("chat/completions", json_body=body)
+                msg = data["choices"][0]["message"]
+                msg.pop("reasoning", None)
+                return msg
+            except LLMBadRequest as exc:
+                last = exc
+                low = exc.text.lower()
+                if exc.status == 404 or "decommission" in low or "model_not_found" in low or "does not exist" in low:
+                    _gone.add(model)  # retired: never ask for it again in this process
+                    break
+                if use_json and "response_format" in low:
+                    use_json = False  # this model has no JSON mode; the prompt still asks for JSON
+                    continue
+                if "tool_use_failed" in low or "failed to call a function" in low:
+                    continue  # the model wrote a broken tool call; ask again
+                raise
+    raise last or LLMUnavailable("No Groq chat model is available")
 
 
 def transcribe(audio: bytes, filename: str = "voice.webm", mime: str = "audio/webm") -> str:

@@ -165,7 +165,9 @@ def _ask_json(system: str, user: str) -> Optional[Dict[str, Any]]:
     try:
         msg = llm.chat([{"role": "system", "content": system}, {"role": "user", "content": user}],
                        temperature=0.2, json_mode=True)
-        return json.loads(msg.get("content") or "{}")
+        raw = (msg.get("content") or "{}").strip()
+        start, end = raw.find("{"), raw.rfind("}")  # tolerate ```json fences or a sentence around it
+        return json.loads(raw[start:end + 1] if start != -1 and end > start else raw)
     except (llm.LLMUnavailable, ValueError, KeyError):
         return None
 

@@ -11,6 +11,7 @@ Without Groq keys (or if Groq fails) a deterministic fallback still turns
 from __future__ import annotations
 
 import json
+import logging
 import re
 from datetime import timedelta
 from typing import Any, Dict, List
@@ -51,6 +52,8 @@ def _context() -> str:
         "WHAT I KNOW ABOUT THEM:", *(facts or ["- (nothing yet — learn as you go with `remember`)"]),
     ])
 
+
+log = logging.getLogger("jarvis.agent")
 
 SYSTEM = """You are JARVIS, the personal routine manager and time coach of {name} (Pakistan, Asia/Karachi).
 They talk to you mostly by voice, often in Roman Urdu, Urdu or a mix with English. Understand all of these,
@@ -106,15 +109,28 @@ def fallback_title_and_when(text: str):
     return title[:1].upper() + title[1:], when
 
 
-def _fallback(text: str) -> Dict[str, Any]:
-    """No LLM: create an add_task proposal from the sentence using deterministic parsing."""
+NO_KEY = ("Voice and smart replies need your free Groq key. Open Me → Voice and AI, paste the key, "
+          "then ask again. Meanwhile I can add simple tasks like \"gym tomorrow at 5\".")
+AI_DOWN = ("I couldn't reach the AI just now, so I didn't change anything. Please try again in a minute. "
+           "Short tasks like \"gym tomorrow at 5\" still work without it.")
+CONFIRM_WORDS = {"confirm", "yes", "ok", "okay", "haan", "han", "ji", "theek hai", "done", "kar do", "go"}
+
+
+def _fallback(text: str, no_key: bool = False) -> Dict[str, Any]:
+    """No LLM: only a short one-line task becomes a proposal (deterministic parsing). Anything longer
+    (a plan, an edit, several tasks) would turn into a junk task, so explain instead."""
+    words = text.split()
+    if text.strip(" .!").lower() in CONFIRM_WORDS:
+        return {"reply": "Tap Confirm on the card above to apply it.", "proposals": [], "offline": True}
+    if len(words) > 14 or text.count(".") > 1 or not WHEN_RE.search(text):
+        return {"reply": NO_KEY if no_key else AI_DOWN, "proposals": [], "offline": True}
     title, when = fallback_title_and_when(text)
     try:
         p = tools.p_add_task(title, when)
     except ValueError:
         p = tools.p_add_task(title, "")
-    return {"reply": "AI is offline right now, but I prepared the task. Please confirm it.",
-            "proposals": [p], "offline": True}
+    lead = "The AI isn't set up yet" if no_key else "The AI is unreachable right now"
+    return {"reply": f"{lead}, so I read this as one task. Check it and confirm.", "proposals": [p], "offline": True}
 
 
 def run(text: str) -> Dict[str, Any]:
@@ -124,7 +140,7 @@ def run(text: str) -> Dict[str, Any]:
     repo.add_message("user", text)
 
     if not llm.available():
-        out = _fallback(text)
+        out = _fallback(text, no_key=True)
         repo.add_message("assistant", out["reply"])
         return out
 
@@ -162,6 +178,7 @@ def run(text: str) -> Dict[str, Any]:
         if proposals or actions:
             reply = "Part of it is done, but the AI stopped midway. Check below."
         else:
+            log.warning("agent: LLM unavailable: %s", exc)
             out = _fallback(text)
             out["error"] = str(exc)
             repo.add_message("assistant", out["reply"])

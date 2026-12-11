@@ -44,7 +44,11 @@ class Settings:
         "JARVIS_APK_URL", "https://github.com/MuhammadAnas1657/jarvis/releases/latest/download/jarvis.apk"))
     groq_keys: List[str] = field(default_factory=lambda: _split_keys(os.environ.get("GROQ_API_KEYS", "")))
     groq_base_url: str = field(default_factory=lambda: os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
-    llm_model: str = field(default_factory=lambda: os.environ.get("GROQ_LLM_MODEL", "llama-3.3-70b-versatile"))
+    # Groq retires models often (llama-3.3-70b-versatile was shut down on 16 Aug 2026), so chat tries
+    # these in order and moves on when Groq says a model is gone.
+    llm_model: str = field(default_factory=lambda: os.environ.get("GROQ_LLM_MODEL", "openai/gpt-oss-120b"))
+    llm_fallbacks: List[str] = field(default_factory=lambda: _split_keys(os.environ.get(
+        "GROQ_LLM_FALLBACKS", "qwen/qwen3.6-27b,openai/gpt-oss-20b")))
     stt_model: str = field(default_factory=lambda: os.environ.get("GROQ_STT_MODEL", "whisper-large-v3-turbo"))
     owner_name: str = field(default_factory=lambda: os.environ.get("JARVIS_OWNER", "Anas"))
 

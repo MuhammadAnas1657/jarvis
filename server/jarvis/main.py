@@ -98,7 +98,7 @@ class OnboardingIn(BaseModel):
     learning: List[str] = []
     learning_minutes: int = 45
     learning_time: str = "21:00"
-    theme: str = "sage"
+    theme: str = "jarvis"
 
 
 class AgentIn(BaseModel):

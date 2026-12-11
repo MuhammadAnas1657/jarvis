@@ -45,7 +45,7 @@ export function Onboarding({ initialName, onDone }: { initialName: string; onDon
   const [step, setStep] = useState(0);
   const [f, setF] = useState<OnboardingIn>({
     name: initialName, occupation: '', city: '', wake_time: '06:00', sleep_time: '23:00', blocks: [],
-    goals: [], learning: [], learning_minutes: 45, learning_time: '21:00', theme: 'sage',
+    goals: [], learning: [], learning_minutes: 45, learning_time: '21:00', theme: 'jarvis',
   });
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);

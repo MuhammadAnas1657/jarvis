@@ -38,12 +38,10 @@ export const IconSpark = ({ size = 18 }: P) => (<svg {...base(size, 'spark')}><p
  */
 export function Logo({ size = 40, animate = false, className = '' }: { size?: number; animate?: boolean; className?: string }) {
   return (
-    <svg className={`logo ${animate ? 'logo-draw' : ''} ${className}`} width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="Jarvis">
-      <rect width="64" height="64" rx="16" fill="#110A22" />
-      <path className="seg s1" d="M32 10 L51 21 V43 L32 54 L13 43 V21 Z" stroke="#FF2BD6" strokeWidth="3.5" strokeLinejoin="round" pathLength={1} />
-      <path className="seg s2" d="M36 22 V36 A6.5 6.5 0 0 1 23 36" stroke="#F6EBFF" strokeWidth="5" strokeLinecap="round" pathLength={1} />
-      <circle className="now" cx="36" cy="22" r="3.2" fill="#22E3F5" />
-    </svg>
+    <span className={`logo ${animate ? 'logo-boot' : ''} ${className}`} style={{ width: size, height: size }} role="img" aria-label="Jarvis">
+      <img src={size > 64 ? '/logo.png' : '/logo-192.png'} width={size} height={size} alt="" draggable={false} />
+      <i className="eye l" /><i className="eye r" />
+    </span>
   );
 }
 

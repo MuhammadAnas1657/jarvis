@@ -25,7 +25,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "weekly_review_day": "Sunday",
     "weekly_review_time": "21:00",
     "nudges_enabled": True,
-    "theme": "sage",
+    "theme": "jarvis",
     "wake_time": "06:00",
     "sleep_time": "23:00",
     "learning_minutes": 45,

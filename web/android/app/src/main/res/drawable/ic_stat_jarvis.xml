@@ -1,9 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Status-bar icon: hexagon + J silhouette, white on transparent -->
+<!-- Status-bar icon: the Jarvis helmet with its orbit, white on transparent -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="64" android:viewportHeight="64">
-    <path android:pathData="M32,8 L53,20 L53,44 L32,56 L11,44 L11,20 Z" android:strokeWidth="5"
-        android:strokeLineJoin="round" android:strokeColor="#FFFFFF" android:fillColor="#00000000"/>
-    <path android:pathData="M36,20 L36,36 A7,7 0 0,1 22,36" android:strokeWidth="6"
-        android:strokeLineCap="round" android:strokeColor="#FFFFFF" android:fillColor="#00000000"/>
+    <path android:fillColor="#FFFFFF" android:fillType="evenOdd"
+        android:pathData="M32,6 C44,6 50,14 50,26 C50,38 42,46 32,48 C22,46 14,38 14,26 C14,14 20,6 32,6 Z M32,14 C41,14 44,20 44,27 C44,35 38,40 32,41 C26,40 20,35 20,27 C20,20 23,14 32,14 Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M22,26 Q27,25 30,28.5 Q25.5,30.5 22,26 Z M42,26 Q37,25 34,28.5 Q38.5,30.5 42,26 Z"/>
+    <path android:fillColor="#FFFFFF"
+        android:pathData="M10,19 h3 v15 h-3 a2,2 0 0 1 -2,-2 v-11 a2,2 0 0 1 2,-2 Z M54,19 h-3 v15 h3 a2,2 0 0 0 2,-2 v-11 a2,2 0 0 0 -2,-2 Z"/>
+    <path android:fillColor="#FFFFFF" android:pathData="M17,60 C19,53 25,50 32,53 C39,50 45,53 47,60 Z"/>
+    <path android:fillColor="#00000000" android:strokeColor="#FFFFFF" android:strokeWidth="3"
+        android:strokeLineCap="round" android:pathData="M5,49 Q30,60 60,36"/>
 </vector>

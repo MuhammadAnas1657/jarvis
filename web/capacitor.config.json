@@ -4,6 +4,6 @@
   "webDir": "dist",
   "android": { "allowMixedContent": false },
   "plugins": {
-    "LocalNotifications": { "smallIcon": "ic_stat_jarvis", "iconColor": "#FF2BD6" }
+    "LocalNotifications": { "smallIcon": "ic_stat_jarvis", "iconColor": "#4C8DFF" }
   }
 }

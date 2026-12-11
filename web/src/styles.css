@@ -228,13 +228,23 @@ button { cursor: pointer; }
   --tag-bg: #DBE7FD; --tag-ink: #0B3A8C; --tag-high-bg: #FDE2D3; --tag-high-ink: #7A2709;
 }
 [data-theme='jarvis'] {
-  --paper: #081322; --paper-2: #10233B; --sheet: #0D1C31; --ink: #E4EFFC; --moss: #8DA4C0; --line: #22405F;
-  --saffron: #FFC857; --saffron-ink: #2A1B00; --done: #4FD1C5; --brick: #FF7A59; --field: #0B1A2D;
-  --nav-bg: rgba(8, 19, 34, .94); --shadow: rgba(79, 209, 255, .18); --scrim: rgba(0, 0, 0, .55);
-  --tag-bg: #1E3A5C; --tag-ink: #CFE6FF; --tag-high-bg: #4A2A12; --tag-high-ink: #FFD8A8;
-  --on-done: #04211E; --on-ink: #081322; --on-brick: #1A0A04; --glow: 0 0 22px rgba(79, 209, 255, .35);
+  /* taken from the logo: deep-space navy, electric blue to violet orbit, cyan eyes */
+  --paper: #070A1F; --paper-2: #11173A; --sheet: #0C1130; --ink: #E7ECFF; --moss: #8E98C8; --line: #262E5E;
+  --saffron: #4C8DFF; --saffron-ink: #050A1F; --done: #3DE0FF; --brick: #FF6B8B; --field: #0A0E28;
+  --nav-bg: rgba(7, 10, 31, .94); --shadow: rgba(76, 141, 255, .25); --scrim: rgba(2, 3, 12, .6);
+  --tag-bg: #1B2156; --tag-ink: #D5DBFF; --tag-high-bg: #3A1840; --tag-high-ink: #FFD3E6;
+  --on-done: #03161D; --on-ink: #070A1F; --on-brick: #1A0510; --glow: 0 0 24px rgba(124, 92, 255, .45);
+  --orbit: linear-gradient(100deg, #3D8BFF, #8B5CF6);
   color-scheme: dark;
 }
+[data-theme='jarvis'] body {
+  background:
+    radial-gradient(1200px 520px at 85% -10%, rgba(139, 92, 246, .16), transparent 60%),
+    radial-gradient(900px 480px at -10% 110%, rgba(61, 139, 255, .12), transparent 60%),
+    var(--paper);
+  background-attachment: fixed;
+}
+[data-theme='jarvis'] .nav .mic-fab, [data-theme='jarvis'] .btn.accent, [data-theme='jarvis'] .side .talk-btn { background: var(--orbit); color: #fff; }
 [data-theme='ultron'] {
   --paper: #0D0A0A; --paper-2: #1B1414; --sheet: #161010; --ink: #F2E8E6; --moss: #A48E8A; --line: #3A2826;
   --saffron: #E3342F; --saffron-ink: #FFFFFF; --done: #9FB7C2; --brick: #FF8A3D; --field: #120D0D;
@@ -446,15 +456,19 @@ a.btn.accent { color: var(--saffron-ink); }
 .screen-anim { animation: screen-in .28s var(--ease-out) both; }
 @keyframes screen-in { from { opacity: 0; transform: translateY(8px); } }
 
-/* logo: draws itself on the landing page and the splash */
-.logo .seg { fill: none; }
-.logo-draw .seg { stroke-dasharray: 1; stroke-dashoffset: 1; animation: logo-draw .55s var(--ease-out) forwards; }
-.logo-draw .s1 { animation-duration: .8s; }
-.logo-draw .s2 { animation-delay: .6s; }
-
-.logo-draw .now { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: dot-in .45s var(--spring) 1.05s forwards; }
-@keyframes logo-draw { to { stroke-dashoffset: 0; } }
-@keyframes dot-in { to { transform: scale(1); } }
+/* logo: the helmet powers up (fades in, then the eyes switch on), and the eyes glow gently after that */
+.logo { position: relative; display: inline-block; flex: none; border-radius: 50%; }
+.logo img { display: block; width: 100%; height: 100%; border-radius: 50%; }
+.logo .eye { position: absolute; top: 39.8%; width: 8%; height: 3.4%; border-radius: 50%; translate: -50% -50%;
+  background: #7FF3FF; box-shadow: 0 0 6px 2px rgba(61, 224, 255, .75); opacity: 0; pointer-events: none;
+  animation: eye-glow 3.2s ease-in-out infinite; }
+.logo .eye.l { left: 39.6%; rotate: 12deg; }
+.logo .eye.r { left: 54.2%; rotate: -12deg; }
+.logo-boot img { animation: logo-in .7s var(--ease-out) both; }
+.logo-boot .eye { animation: eye-on .5s ease-out .65s both, eye-glow 3.2s ease-in-out 1.2s infinite; }
+@keyframes logo-in { from { opacity: 0; transform: scale(.86) rotate(-8deg); filter: blur(4px); } }
+@keyframes eye-on { 0% { opacity: 0; } 30% { opacity: 1; } 45% { opacity: .2; } 100% { opacity: .9; } }
+@keyframes eye-glow { 0%, 100% { opacity: .25; } 50% { opacity: .85; } }
 .splash { min-height: 100%; display: grid; place-items: center; }
 
 /* check buttons: the tick draws and the circle pops */

@@ -205,10 +205,41 @@ def health():
             "llm": bool(s.groq_keys), "db_configured": bool(s.mongodb_uri), "time": repo.now().isoformat()}
 
 
+_release_cache: Dict[str, Any] = {"at": 0.0, "data": None}
+
+
+def latest_release() -> Optional[Dict[str, Any]]:
+    """Newest published APK (GitHub Releases), cached for 10 minutes per server instance."""
+    import time
+    import requests
+    if time.time() - _release_cache["at"] < 600:
+        return _release_cache["data"]
+    data = None
+    try:
+        r = requests.get(f"https://api.github.com/repos/{get_settings().github_repo}/releases/latest",
+                         headers={"Accept": "application/vnd.github+json"}, timeout=6)
+        if r.ok:
+            j = r.json()
+            tag = str(j.get("tag_name", ""))
+            build = int(tag.split("-")[-1]) if tag.split("-")[-1].isdigit() else 0
+            asset = next((a for a in j.get("assets", []) if a.get("name", "").endswith(".apk")), None)
+            data = {"build": build, "name": j.get("name") or tag, "notes": (j.get("body") or "")[:1500],
+                    "published_at": j.get("published_at"),
+                    "apk_url": asset["browser_download_url"] if asset else get_settings().apk_url,
+                    "size": asset.get("size") if asset else None}
+    except Exception:
+        data = _release_cache["data"]
+    _release_cache.update(at=time.time(), data=data)
+    return data
+
+
 @app.get("/api/app")
 def app_info():
+    """Version info for the update banner: the latest Android build and the deployed web version."""
+    import os
     s = get_settings()
-    return {"apk_url": s.apk_url, "themes": THEMES}
+    return {"apk_url": s.apk_url, "themes": THEMES, "android": latest_release(),
+            "web_version": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None}
 
 
 @app.post("/api/auth/signup")

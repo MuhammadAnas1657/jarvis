@@ -191,3 +191,23 @@ def test_onboarding_builds_routine_settings_and_learning(c, H):
 def test_theme_must_be_known(c, H):
     assert c.patch("/api/profile", headers=H, json={"settings": {"theme": "cyber"}}).json()["settings"]["theme"] == "cyber"
     assert c.patch("/api/profile", headers=H, json={"settings": {"theme": "pink"}}).status_code == 400
+
+
+def test_app_info_reports_latest_android_build(c, monkeypatch):
+    import jarvis.main as m
+
+    class R:
+        ok = True
+        def json(self):
+            return {"tag_name": "apk-17", "name": "Jarvis build 17", "body": "English UI and hex logo",
+                    "published_at": "2026-12-11T10:00:00Z",
+                    "assets": [{"name": "jarvis.apk", "browser_download_url": "https://example.com/jarvis.apk", "size": 5000000}]}
+
+    import requests
+    monkeypatch.setattr(requests, "get", lambda *a, **k: R())
+    m._release_cache.update(at=0.0, data=None)
+    monkeypatch.setenv("VERCEL_GIT_COMMIT_SHA", "abcdef1234567")
+    info = c.get("/api/app").json()
+    assert info["android"]["build"] == 17 and info["android"]["apk_url"].endswith("jarvis.apk")
+    assert info["android"]["notes"].startswith("English UI") and info["web_version"] == "abcdef1"
+    m._release_cache.update(at=0.0, data=None)

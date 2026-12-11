@@ -53,6 +53,16 @@ GitHub → Actions → **Android APK** manually. Install it (allow "install unkn
 and allow notifications, "Alarms & reminders" and the microphone when asked. The app talks to
 `https://jarvis-jet-seven-56.vercel.app` (change with the repo variable `JARVIS_SERVER_URL`).
 
+## Updates
+
+Every push to `main` that changes `web/` builds a signed APK ("Jarvis build N") and publishes it
+as the latest GitHub Release. The installed app checks `/api/app` on start, on resume and every
+30 minutes; when a newer build exists it shows **Update available → Download update**. Android
+installs it over the current app because every build is signed with the same key
+(`ANDROID_KEYSTORE_B64` / `ANDROID_KEYSTORE_PASSWORD` repository secrets). Personal data is never
+touched: routine, tasks, audits and learning live in MongoDB, and the app keeps its local storage.
+Open browser tabs show **Reload now** when a newer web version is deployed.
+
 ## Local development
 
 ```bash

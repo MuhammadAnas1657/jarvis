@@ -39,6 +39,7 @@ class Settings:
     jwt_secret: str = field(default_factory=lambda: os.environ.get("JWT_SECRET", ""))
     admin_email: str = field(default_factory=lambda: os.environ.get("ADMIN_EMAIL", ""))
     public_url: str = field(default_factory=lambda: os.environ.get("JARVIS_PUBLIC_URL", ""))
+    github_repo: str = field(default_factory=lambda: os.environ.get("JARVIS_GITHUB_REPO", "MuhammadAnas1657/jarvis"))
     apk_url: str = field(default_factory=lambda: os.environ.get(
         "JARVIS_APK_URL", "https://github.com/MuhammadAnas1657/jarvis/releases/latest/download/jarvis.apk"))
     groq_keys: List[str] = field(default_factory=lambda: _split_keys(os.environ.get("GROQ_API_KEYS", "")))

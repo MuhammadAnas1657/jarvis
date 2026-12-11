@@ -1,15 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <defs>
-    <linearGradient id="stem" gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="40">
-      <stop offset="0" stop-color="#F6C47A"/><stop offset=".5" stop-color="#7FB8DC"/><stop offset="1" stop-color="#F2995E"/>
-    </linearGradient>
-    <linearGradient id="hook" gradientUnits="userSpaceOnUse" x1="38" y1="40" x2="16" y2="40">
-      <stop offset="0" stop-color="#F2995E"/><stop offset=".55" stop-color="#7A5AA6"/><stop offset="1" stop-color="#3B4699"/>
-    </linearGradient>
-  </defs>
-  <rect width="64" height="64" rx="16" fill="#12302D"/>
-  <path d="M27 14 H43" stroke="#F6C47A" stroke-width="8" stroke-linecap="round"/>
-  <path d="M38 14 V39" stroke="url(#stem)" stroke-width="8" stroke-linecap="round"/>
-  <path d="M38 39 A11 11 0 0 1 16 39" fill="none" stroke="url(#hook)" stroke-width="8" stroke-linecap="round"/>
-  <circle cx="38" cy="29" r="6" fill="#EFA21B" stroke="#12302D" stroke-width="3"/>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><rect width="64" height="64" rx="16" fill="#110A22"/>
+<path d="M32 10 L51 21 V43 L32 54 L13 43 V21 Z" fill="none" stroke="#FF2BD6" stroke-width="3.5" stroke-linejoin="round"/>
+<path d="M36 22 V36 A6.5 6.5 0 0 1 23 36" fill="none" stroke="#F6EBFF" stroke-width="5" stroke-linecap="round"/>
+<circle cx="36" cy="22" r="3.2" fill="#22E3F5"/></svg>

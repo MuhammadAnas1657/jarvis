@@ -4,6 +4,7 @@ import { isNative, notificationStatus, requestNotifications, syncNudges, testNot
 import { applyTheme, THEMES } from '../theme';
 import { IconPhone, IconX } from '../ui/icons';
 import { useToast } from '../ui/toast';
+import { applyUpdate, checkForUpdate, currentVersionLabel, Update } from '../updates';
 import { longDate, WEEKDAYS } from '../time';
 
 export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me: Me; refreshKey: number; onLogout: () => void; onMeChanged: () => void; onOpen: (t: 'audit' | 'admin') => void }) {
@@ -15,6 +16,7 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me
   const [key, setKey] = useState('');
   const [pw, setPw] = useState({ old: '', nw: '' });
   const [err, setErr] = useState<string | null>(null);
+  const [upd, setUpd] = useState<Update | null | 'none' | 'checking'>(null);
   const toast = useToast();
 
   const load = useCallback(async () => {
@@ -169,6 +171,21 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen }: { me
           <ul className="list">{p.journal.map((j) => (<li key={j.id} style={{ display: 'block' }}><div className="journal-date">{longDate(j.date)}</div>{j.text}</li>))}</ul>
         </>
       )}
+
+      <h2 className="h-section">App version</h2>
+      <p className="muted" style={{ marginTop: 0 }}>{currentVersionLabel()}. Updates never touch your routine, tasks, audits or learning.</p>
+      <div className="row-btns">
+        <button className="btn" disabled={upd === 'checking'} onClick={async () => {
+          setUpd('checking');
+          try { setUpd((await checkForUpdate(true)) ?? 'none'); } catch (e) { toast((e as Error).message); setUpd(null); }
+        }}>{upd === 'checking' ? 'Checking…' : 'Check for updates'}</button>
+        {upd && typeof upd === 'object' && (
+          <button className="btn primary" onClick={() => applyUpdate(upd)}>
+            {upd.kind === 'android' ? `Download build ${upd.build}` : 'Reload to update'}
+          </button>
+        )}
+      </div>
+      {upd === 'none' && <p className="muted" style={{ marginBottom: 0 }}>You're on the latest version.</p>}
 
       <button className="btn ghost wide" style={{ marginTop: 30 }} onClick={() => { if (window.confirm('Log out?')) onLogout(); }}>Log out</button>
     </main>

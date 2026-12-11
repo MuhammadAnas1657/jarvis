@@ -449,9 +449,10 @@ a.btn.accent { color: var(--saffron-ink); }
 /* logo: draws itself on the landing page and the splash */
 .logo .seg { fill: none; }
 .logo-draw .seg { stroke-dasharray: 1; stroke-dashoffset: 1; animation: logo-draw .55s var(--ease-out) forwards; }
-.logo-draw .s2 { animation-delay: .35s; }
-.logo-draw .s3 { animation-delay: .7s; }
-.logo-draw .now { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: dot-in .45s var(--spring) 1.15s forwards; }
+.logo-draw .s1 { animation-duration: .8s; }
+.logo-draw .s2 { animation-delay: .6s; }
+
+.logo-draw .now { transform-box: fill-box; transform-origin: center; transform: scale(0); animation: dot-in .45s var(--spring) 1.05s forwards; }
 @keyframes logo-draw { to { stroke-dashoffset: 0; } }
 @keyframes dot-in { to { transform: scale(1); } }
 .splash { min-height: 100%; display: grid; place-items: center; }
@@ -536,3 +537,13 @@ a:hover > .ic-phone .arrow, button:hover > .ic-phone .arrow { transform: transla
 .msg.typing span:nth-child(3) { animation-delay: .3s; }
 @keyframes typing { 0%, 100% { opacity: .3; transform: translateY(0); } 50% { opacity: 1; transform: translateY(-4px); } }
 .tl-anim { animation: row-in .4s var(--ease-out) both; }
+
+/* update banner */
+.update { margin: 14px 20px 0; padding: 14px; border-radius: 16px; border: 1.5px solid var(--saffron); background: var(--sheet); box-shadow: var(--glow); animation: rise .35s var(--ease-out) both; }
+@media (min-width: 960px) { .update { max-width: 740px; margin: 14px auto 0; } }
+.update-row { display: flex; gap: 12px; align-items: flex-start; }
+.update-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--saffron); color: var(--saffron-ink); flex: none; }
+.update-ic .ic { animation: spark 2.4s ease-in-out infinite; }
+@keyframes spark { 0%, 100% { transform: rotate(0) scale(1); } 50% { transform: rotate(18deg) scale(1.12); } }
+.update-notes { white-space: pre-wrap; font: 14px/1.45 var(--body); background: var(--paper-2); border-radius: 10px; padding: 10px 12px; margin: 10px 0 0; max-height: 180px; overflow: auto; }
+.update-hint { font-size: 13px; margin: 8px 0 0; }

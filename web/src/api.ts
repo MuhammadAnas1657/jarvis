@@ -109,7 +109,8 @@ export type OnboardingIn = {
 // ---------- endpoints
 export const api = {
   health: () => request<{ ok: boolean; auth_configured: boolean }>('/api/health', {}, false),
-  appInfo: () => request<{ apk_url: string; themes: ThemeName[] }>('/api/app', {}, false),
+  appInfo: () => request<{ apk_url: string; themes: ThemeName[]; web_version: string | null;
+    android: { build: number; name: string; notes: string; apk_url: string; size: number | null; published_at: string } | null }>('/api/app', {}, false),
   signup: (email: string, password: string, name: string, reason: string) =>
     request<{ user: User; token?: string; message: string }>('/api/auth/signup', { method: 'POST', body: json({ email, password, name, reason }) }, false),
   login: (email: string, password: string) =>

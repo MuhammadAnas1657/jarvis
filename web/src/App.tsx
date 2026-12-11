@@ -15,6 +15,7 @@ import { Today } from './screens/Today';
 import { applyTheme, restoreTheme } from './theme';
 import { IconBook, IconGear, IconMe, IconMic, IconMoon, IconPhone, IconSun, IconUsers, IconWeek, Logo } from './ui/icons';
 import { ToastProvider, useToast } from './ui/toast';
+import { UpdateBanner } from './ui/UpdateBanner';
 
 type Tab = 'today' | 'routine' | 'audit' | 'learning' | 'settings' | 'admin';
 type PublicRoute = 'landing' | 'login' | 'signup';
@@ -84,6 +85,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
   const [week, setWeek] = useState<{ percent: number; done: number; total: number }>();
   const [pending, setPending] = useState(0);
   const [apk, setApk] = useState<string | null>(null);
+  const [resumes, setResumes] = useState(0);
   const toast = useToast();
   const isAdmin = me.user.role === 'admin';
 
@@ -119,7 +121,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
       else setTab('today');
     });
     let sub: Promise<{ remove: () => void }> | null = null;
-    if (isNative()) sub = CapApp.addListener('appStateChange', ({ isActive }) => { if (isActive) changed(); });
+    if (isNative()) sub = CapApp.addListener('appStateChange', ({ isActive }) => { if (isActive) { changed(); setResumes((r) => r + 1); } });
     return () => { off(); sub?.then((s) => s.remove()); };
   }, [changed]);
 
@@ -150,6 +152,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
 
       <div className="main-col app">
         {!isNative() && apk && <div className="topbar"><a className="topbar-dl" href={apk}><IconPhone /> Get the mobile app</a></div>}
+        <UpdateBanner checkKey={resumes} />
         {isAdmin && pending > 0 && tab !== 'admin' && (
           <div className="banner" style={{ margin: '12px 20px 0' }} role="status">
             <span className="grow">{pending} new {pending === 1 ? 'user is' : 'users are'} waiting for approval.</span>

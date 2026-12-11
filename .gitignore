@@ -32,3 +32,11 @@ web/android/app/src/main/assets/public/
 /server_snapshot.tgz
 .vercel
 Jarvis_feature_walkthrough.mp4
+
+# Android signing key (never commit)
+/signing/
+*.jks
+*.keystore
+
+# Files saved by the Claude desktop app
+/Claude outputs/

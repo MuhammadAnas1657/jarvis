@@ -33,26 +33,16 @@ export const IconPhone = ({ size = 18 }: P) => (<svg {...base(size, 'phone')}><r
 export const IconSpark = ({ size = 18 }: P) => (<svg {...base(size, 'spark')}><path d="M12 3l1.8 5.2L19 10l-5.2 1.8L12 17l-1.8-5.2L5 10l5.2-1.8z" /></svg>);
 
 /**
- * Jarvis logo: a "J" drawn as one day — dawn on the crossbar, noon to dusk down the stem,
- * night around the hook — with the saffron "now" dot on it. `animate` draws it once.
+ * Jarvis logo: a neon hexagon (the "core") around a "J", with a cyan power dot.
+ * `animate` draws the hexagon, then the J, then pops the dot.
  */
 export function Logo({ size = 40, animate = false, className = '' }: { size?: number; animate?: boolean; className?: string }) {
-  const id = `lg${size}${animate ? 'a' : ''}`;
   return (
     <svg className={`logo ${animate ? 'logo-draw' : ''} ${className}`} width={size} height={size} viewBox="0 0 64 64" role="img" aria-label="Jarvis">
-      <defs>
-        <linearGradient id={`${id}s`} gradientUnits="userSpaceOnUse" x1="0" y1="14" x2="0" y2="40">
-          <stop offset="0" stopColor="#F6C47A" /><stop offset=".5" stopColor="#7FB8DC" /><stop offset="1" stopColor="#F2995E" />
-        </linearGradient>
-        <linearGradient id={`${id}h`} gradientUnits="userSpaceOnUse" x1="38" y1="40" x2="16" y2="40">
-          <stop offset="0" stopColor="#F2995E" /><stop offset=".55" stopColor="#7A5AA6" /><stop offset="1" stopColor="#3B4699" />
-        </linearGradient>
-      </defs>
-      <rect width="64" height="64" rx="16" fill="#12302D" />
-      <path className="seg s1" d="M27 14 H43" stroke="#F6C47A" strokeWidth="8" strokeLinecap="round" pathLength={1} />
-      <path className="seg s2" d="M38 14 V39" stroke={`url(#${id}s)`} strokeWidth="8" strokeLinecap="round" pathLength={1} />
-      <path className="seg s3" d="M38 39 A11 11 0 0 1 16 39" fill="none" stroke={`url(#${id}h)`} strokeWidth="8" strokeLinecap="round" pathLength={1} />
-      <circle className="now" cx="38" cy="29" r="6" fill="#EFA21B" stroke="#12302D" strokeWidth="3" />
+      <rect width="64" height="64" rx="16" fill="#110A22" />
+      <path className="seg s1" d="M32 10 L51 21 V43 L32 54 L13 43 V21 Z" stroke="#FF2BD6" strokeWidth="3.5" strokeLinejoin="round" pathLength={1} />
+      <path className="seg s2" d="M36 22 V36 A6.5 6.5 0 0 1 23 36" stroke="#F6EBFF" strokeWidth="5" strokeLinecap="round" pathLength={1} />
+      <circle className="now" cx="36" cy="22" r="3.2" fill="#22E3F5" />
     </svg>
   );
 }

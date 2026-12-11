@@ -1,41 +1,106 @@
-"""FastAPI app. Deployed on Vercel as the `api` service (all paths under /api).
+"""FastAPI app, deployed on Vercel as the `api` service (all paths under /api).
 
-Auth: single user. Every /api route except /api/health needs
-`Authorization: Bearer <JARVIS_TOKEN>`. If JARVIS_TOKEN is not set the API refuses
-to serve data, so a fresh public deployment never leaks anything.
+Every route except /api/health and /api/auth/{signup,login} needs
+`Authorization: Bearer <session token>` from /api/auth/login.
 """
 
 from __future__ import annotations
 
-import hmac
 from datetime import date, datetime, timedelta
 from typing import Any, Dict, List, Optional
 
-from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, UploadFile
+from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
 from pydantic import BaseModel, Field
 
-from jarvis import agent, llm, repo, tools
+from jarvis import agent, audit, auth, learning, llm, repo, tools
 from jarvis.config import get_settings
-from jarvis.planner import WEEKDAYS, blocks_for_day, free_slots, plan_day, tasks_for_day
+from jarvis.context import CurrentUser, set_user, user
+from jarvis.planner import THEMES, WEEKDAYS, blocks_for_day, free_slots, plan_day, tasks_for_day
 
-app = FastAPI(title="Jarvis API", version="2.0.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
+app = FastAPI(title="Jarvis API", version="3.0.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
 MAX_AUDIO_BYTES = 4 * 1024 * 1024  # Vercel request bodies are limited (~4.5 MB)
 
 
-def auth(authorization: str = Header(default="")) -> None:
-    token = get_settings().app_token
-    if not token:
-        raise HTTPException(503, "Server not configured: set JARVIS_TOKEN")
-    given = authorization.removeprefix("Bearer ").strip()
-    if not hmac.compare_digest(given, token):
-        raise HTTPException(401, "Wrong token")
-    repo.ensure_seeded()
+@app.exception_handler(auth.AuthError)
+async def _auth_error(_req: Request, exc: auth.AuthError):
+    return JSONResponse({"detail": exc.message}, status_code=exc.status)
+
+
+@app.exception_handler(Exception)
+async def _unhandled(_req: Request, exc: Exception):
+    name = type(exc).__name__
+    if "ServerSelection" in name or "AutoReconnect" in name or "NetworkTimeout" in name:
+        return JSONResponse({"detail": "Database se rabta nahi ho saka. Thori der baad try karein."}, status_code=503)
+    return JSONResponse({"detail": "Server par error aaya. Dobara try karein."}, status_code=500)
+
+
+async def current_user(authorization: str = Header(default="")) -> CurrentUser:
+    u = auth.resolve(authorization.removeprefix("Bearer ").strip())
+    set_user(u)  # async dependency: the value is visible to the (threadpool) endpoint
+    return u
+
+
+async def admin_user(u: CurrentUser = Depends(current_user)) -> CurrentUser:
+    if not u.is_admin:
+        raise HTTPException(403, "Sirf admin ke liye")
+    return u
+
+
+Auth = [Depends(current_user)]
+
+
+def _bad(exc: Exception):
+    raise HTTPException(400, str(exc))
 
 
 # ------------------------------------------------------------------ models
+class SignupIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+    name: str = Field(max_length=60)
+    reason: str = Field(default="", max_length=300)
+
+
+class LoginIn(BaseModel):
+    email: str = Field(max_length=254)
+    password: str = Field(max_length=128)
+
+
+class PasswordIn(BaseModel):
+    old: str
+    new: str = Field(max_length=128)
+
+
+class GroqKeyIn(BaseModel):
+    key: str = Field(max_length=200)
+
+
+class OnbBlock(BaseModel):
+    days: List[str]
+    title: str = Field(max_length=120)
+    start: str
+    end: str
+    category: str = "personal"
+
+
+class OnboardingIn(BaseModel):
+    name: str = Field(max_length=60)
+    occupation: str = Field(default="", max_length=40)
+    city: str = Field(default="", max_length=60)
+    wake_time: str = "06:00"
+    sleep_time: str = "23:00"
+    blocks: List[OnbBlock] = []
+    goals: List[str] = []
+    learning: List[str] = []
+    learning_minutes: int = 45
+    learning_time: str = "21:00"
+    theme: str = "sage"
+
+
 class AgentIn(BaseModel):
     text: str = Field(min_length=1, max_length=4000)
 
@@ -86,73 +151,216 @@ class FactIn(BaseModel):
     text: str = Field(min_length=1, max_length=500)
 
 
-def _bad(exc: Exception):
-    raise HTTPException(400, str(exc))
+class StatusIn(BaseModel):
+    status: str
 
 
-# ------------------------------------------------------------------ health
+class AuditAnswer(BaseModel):
+    kind: str
+    id: str
+    status: str
+
+
+class AuditIn(BaseModel):
+    date: Optional[str] = None
+    answers: List[AuditAnswer] = []
+    learned: str = Field(default="", max_length=2000)
+    tomorrow_top: str = Field(default="", max_length=200)
+    mood: Optional[int] = None
+
+
+class CardIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    notes: str = Field(default="", max_length=2000)
+    level: str = "beginner"
+    steps: List[str] = []
+    auto_roadmap: bool = True
+
+
+class CardPatch(BaseModel):
+    title: Optional[str] = None
+    notes: Optional[str] = None
+    level: Optional[str] = None
+    status: Optional[str] = None
+
+
+class StepIn(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+
+
+class StepPatch(BaseModel):
+    done: Optional[bool] = None
+    title: Optional[str] = None
+
+
+class ReorderIn(BaseModel):
+    ids: List[str]
+
+
+# ------------------------------------------------------------------ public
 @app.get("/api/health")
 def health():
     s = get_settings()
-    return {"ok": True, "auth_configured": bool(s.app_token), "llm": llm.available(),
-            "db_configured": bool(s.mongodb_uri), "time": repo.now().isoformat()}
+    return {"ok": True, "auth_configured": bool(s.jwt_secret), "admin_configured": bool(s.admin_email),
+            "llm": bool(s.groq_keys), "db_configured": bool(s.mongodb_uri), "time": repo.now().isoformat()}
+
+
+@app.get("/api/app")
+def app_info():
+    s = get_settings()
+    return {"apk_url": s.apk_url, "themes": THEMES}
+
+
+@app.post("/api/auth/signup")
+def signup(body: SignupIn):
+    u = auth.signup(body.email, body.password, body.name, body.reason)
+    if u["status"] == "active":
+        return {"user": u, "token": auth.issue_token(u["id"]),
+                "message": "Admin account ban gaya."}
+    return {"user": u, "message": "Account ban gaya aur review mein hai. Approve hote hi login kar sakenge."}
+
+
+@app.post("/api/auth/login")
+def login(body: LoginIn):
+    return auth.login(body.email, body.password)
+
+
+@app.get("/api/auth/me", dependencies=Auth)
+def me():
+    u = auth.get_user(user().uid)
+    p = repo.get_profile()
+    return {"user": auth.public_user(u), "onboarded": bool(p.get("onboarded")), "name": p.get("name") or u["name"],
+            "settings": p["settings"], "llm": llm.available()}
+
+
+@app.post("/api/auth/password", dependencies=Auth)
+def change_password(body: PasswordIn):
+    return {"token": auth.change_password(user().uid, body.old, body.new)}
+
+
+@app.put("/api/auth/groq-key", dependencies=Auth)
+def set_groq_key(body: GroqKeyIn):
+    if user().is_admin:
+        raise HTTPException(400, "Admin server ki keys use karta hai.")
+    auth.set_groq_key(user().uid, body.key)
+    return {"ok": True}
+
+
+@app.delete("/api/auth/groq-key", dependencies=Auth)
+def delete_groq_key():
+    auth.set_groq_key(user().uid, None)
+    return {"ok": True}
+
+
+# ------------------------------------------------------------------ onboarding
+@app.post("/api/onboarding", dependencies=Auth)
+def onboarding(body: OnboardingIn):
+    try:
+        repo._hhmm(body.wake_time), repo._hhmm(body.sleep_time), repo._hhmm(body.learning_time)
+        for b in body.blocks:
+            for d in b.days:
+                repo.add_block(d, b.title, b.start, b.end, b.category)
+    except ValueError as exc:
+        _bad(exc)
+    wake = repo._hhmm(body.wake_time)
+    sleep = repo._hhmm(body.sleep_time)
+    sh, sm = map(int, sleep.split(":"))
+    review = f"{(sh * 60 + sm - 30) // 60 % 24:02d}:{(sh * 60 + sm - 30) % 60:02d}"
+    repo.update_settings({"theme": body.theme if body.theme in THEMES else "sage", "wake_time": wake,
+                          "sleep_time": sleep, "morning_plan": wake, "nightly_review": review,
+                          "learning_minutes": max(10, min(int(body.learning_minutes), 240)),
+                          "learning_time": repo._hhmm(body.learning_time)})
+    for g in body.goals[:10]:
+        if g.strip():
+            repo.add_fact(f"Goal: {g.strip()}")
+    if body.occupation.strip():
+        repo.add_fact(f"Kaam/parhai: {body.occupation.strip()}")
+    if body.city.strip():
+        repo.add_fact(f"Sheher: {body.city.strip()}")
+    for t in body.learning[:10]:
+        if t.strip():
+            card = learning.add_card(t.strip())
+            learning.generate_roadmap(card["id"])
+    repo.update_profile_fields(name=body.name.strip() or user().name, onboarded=True,
+                               onboarded_at=repo.now().isoformat())
+    return {"ok": True, "profile": repo.get_profile()}
+
+
+# ------------------------------------------------------------------ admin
+@app.get("/api/admin/users", dependencies=[Depends(admin_user)])
+def admin_users(status: Optional[str] = None):
+    users = auth.list_users(status)
+    return {"users": users, "pending": sum(1 for u in auth.list_users("pending"))}
+
+
+@app.post("/api/admin/users/{user_id}/status", dependencies=[Depends(admin_user)])
+def admin_set_status(user_id: str, body: StatusIn):
+    return auth.set_status(user_id, body.status)
 
 
 # ------------------------------------------------------------------ today / plan
 def _day(d: date) -> Dict[str, Any]:
     routine = repo.list_routine()
     planned = repo.list_tasks(status="planned")
+    s = repo.get_profile()["settings"]
     done_ids = repo.done_block_ids(d.isoformat())
     start = datetime(d.year, d.month, d.day, tzinfo=repo.now().tzinfo)
-    done_tasks = [t for t in repo.list_tasks(status="done", start=start, end=start + timedelta(days=1))]
     return {
         "date": d.isoformat(),
         "weekday": WEEKDAYS[d.weekday()],
         "blocks": [dict(b, done=b["id"] in done_ids) for b in blocks_for_day(routine, d)],
         "tasks": tasks_for_day(planned, d),
-        "done_tasks": done_tasks,
-        "free_slots": free_slots(d, routine, planned),
+        "done_tasks": repo.list_tasks(status="done", start=start, end=start + timedelta(days=1)),
+        "free_slots": free_slots(d, routine, planned, wake=s["wake_time"], sleep=s["sleep_time"]),
     }
 
 
-@app.get("/api/today", dependencies=[Depends(auth)])
+@app.get("/api/today", dependencies=Auth)
 def today(date_: Optional[str] = Query(default=None, alias="date")):
     try:
         d = tools.resolve_date(date_) if date_ else repo.now().date()
     except ValueError as exc:
         _bad(exc)
     out = _day(d)
-    out["now"] = repo.now().isoformat()
+    now = repo.now()
+    out["now"] = now.isoformat()
     out["proposals"] = repo.list_proposals()
     out["inbox"] = [t for t in repo.list_tasks(status="planned") if not t.get("due")]
-    out["overdue"] = [t for t in repo.list_tasks(status="planned", end=repo.now() - timedelta(minutes=5))]
+    out["overdue"] = repo.list_tasks(status="planned", end=now - timedelta(minutes=5))
+    nxt = learning.next_step()
+    out["learning"] = {"card": nxt[0]["title"], "card_id": nxt[0]["id"], "step": nxt[1]["title"],
+                       "step_id": nxt[1]["id"]} if nxt else None
+    out["audit_done"] = bool(audit.get(d)["saved"])
     return out
 
 
-@app.get("/api/plan", dependencies=[Depends(auth)])
+@app.get("/api/plan", dependencies=Auth)
 def plan(days: int = 7):
     """Nudges for the next `days` days; the phone schedules them as local notifications."""
     days = max(1, min(int(days), 14))
     now = repo.now()
     profile = repo.get_profile()
     routine, tasks = repo.list_routine(), repo.list_tasks(status="planned")
+    nxt = learning.next_step()
+    step = nxt[1]["title"] if nxt else None
     out: List[Dict[str, Any]] = []
     for i in range(days):
         d = now.date() + timedelta(days=i)
         ws = repo.week_stats(d) if WEEKDAYS[d.weekday()].lower() == str(profile["settings"]["weekly_review_day"]).lower() else None
-        for n in plan_day(d, routine, tasks, settings=profile["settings"], owner=profile.get("name", "Anas"), week_stats=ws):
+        for n in plan_day(d, routine, tasks, settings=profile["settings"], owner=profile.get("name") or "",
+                          week_stats=ws, learning_step=step):
             if n.at > now:
                 out.append(n.to_dict())
     return {"generated_at": now.isoformat(), "days": days, "nudges": out}
 
 
 # ------------------------------------------------------------------ agent
-@app.post("/api/agent", dependencies=[Depends(auth)])
+@app.post("/api/agent", dependencies=Auth)
 def agent_text(body: AgentIn):
     return agent.run(body.text)
 
 
-@app.post("/api/voice", dependencies=[Depends(auth)])
+@app.post("/api/voice", dependencies=Auth)
 async def agent_voice(audio: UploadFile = File(...)):
     data = await audio.read()
     if len(data) < 1000:
@@ -160,7 +368,7 @@ async def agent_voice(audio: UploadFile = File(...)):
     if len(data) > MAX_AUDIO_BYTES:
         raise HTTPException(413, "Recording bohat lambi hai (max ~2 min).")
     if not llm.available():
-        raise HTTPException(503, "Voice ke liye GROQ_API_KEYS set karein. Abhi type kar dein.")
+        raise HTTPException(503, "Voice ke liye apni Groq key Settings mein daalein. Abhi type kar dein.")
     try:
         text = llm.transcribe(data, audio.filename or "voice.webm", audio.content_type or "audio/webm")
     except llm.LLMUnavailable as exc:
@@ -172,24 +380,24 @@ async def agent_voice(audio: UploadFile = File(...)):
     return out
 
 
-@app.get("/api/messages", dependencies=[Depends(auth)])
+@app.get("/api/messages", dependencies=Auth)
 def messages(limit: int = 30):
     return {"messages": repo.recent_messages(min(limit, 100))}
 
 
-@app.delete("/api/messages", dependencies=[Depends(auth)])
+@app.delete("/api/messages", dependencies=Auth)
 def clear_messages():
     repo.clear_messages()
     return {"ok": True}
 
 
 # ------------------------------------------------------------------ proposals
-@app.get("/api/proposals", dependencies=[Depends(auth)])
+@app.get("/api/proposals", dependencies=Auth)
 def proposals():
     return {"proposals": repo.list_proposals()}
 
 
-@app.post("/api/proposals/{pid}/confirm", dependencies=[Depends(auth)])
+@app.post("/api/proposals/{pid}/confirm", dependencies=Auth)
 def confirm(pid: str):
     p = repo.get_proposal(pid)
     if not p or p["status"] != "pending":
@@ -203,7 +411,7 @@ def confirm(pid: str):
     return {"ok": True, "result": result}
 
 
-@app.post("/api/proposals/{pid}/reject", dependencies=[Depends(auth)])
+@app.post("/api/proposals/{pid}/reject", dependencies=Auth)
 def reject(pid: str):
     p = repo.get_proposal(pid)
     if not p or p["status"] != "pending":
@@ -212,13 +420,13 @@ def reject(pid: str):
     return {"ok": True}
 
 
-# ------------------------------------------------------------------ tasks (direct UI actions = user's own action)
-@app.get("/api/tasks", dependencies=[Depends(auth)])
+# ------------------------------------------------------------------ tasks
+@app.get("/api/tasks", dependencies=Auth)
 def get_tasks(status: Optional[str] = None):
     return {"tasks": repo.list_tasks(status=status)}
 
 
-@app.post("/api/tasks", dependencies=[Depends(auth)])
+@app.post("/api/tasks", dependencies=Auth)
 def create_task(body: TaskIn):
     try:
         due = tools.resolve_datetime(body.when)[0] if body.when else None
@@ -227,7 +435,7 @@ def create_task(body: TaskIn):
     return repo.add_task(body.title, due, body.duration_minutes, body.priority, body.notes)
 
 
-@app.patch("/api/tasks/{task_id}", dependencies=[Depends(auth)])
+@app.patch("/api/tasks/{task_id}", dependencies=Auth)
 def patch_task(task_id: str, body: TaskPatch):
     if not repo.get_task(task_id):
         raise HTTPException(404, "Task not found")
@@ -239,18 +447,18 @@ def patch_task(task_id: str, body: TaskPatch):
                             priority=body.priority)
 
 
-@app.delete("/api/tasks/{task_id}", dependencies=[Depends(auth)])
+@app.delete("/api/tasks/{task_id}", dependencies=Auth)
 def remove_task(task_id: str):
     return {"ok": repo.delete_task(task_id)}
 
 
 # ------------------------------------------------------------------ routine
-@app.get("/api/routine", dependencies=[Depends(auth)])
+@app.get("/api/routine", dependencies=Auth)
 def routine():
     return {"routine": repo.list_routine(), "days": WEEKDAYS}
 
 
-@app.post("/api/routine", dependencies=[Depends(auth)])
+@app.post("/api/routine", dependencies=Auth)
 def create_block(body: BlockIn):
     try:
         return repo.add_block(body.day, body.title, body.start, body.end, body.category)
@@ -258,7 +466,7 @@ def create_block(body: BlockIn):
         _bad(exc)
 
 
-@app.patch("/api/routine/{block_id}", dependencies=[Depends(auth)])
+@app.patch("/api/routine/{block_id}", dependencies=Auth)
 def patch_block(block_id: str, body: BlockPatch):
     try:
         b = repo.update_block(block_id, **body.model_dump())
@@ -269,41 +477,142 @@ def patch_block(block_id: str, body: BlockPatch):
     return b
 
 
-@app.delete("/api/routine/{block_id}", dependencies=[Depends(auth)])
+@app.delete("/api/routine/{block_id}", dependencies=Auth)
 def remove_block(block_id: str):
     return {"ok": repo.delete_block(block_id)}
 
 
-@app.post("/api/routine/{block_id}/done", dependencies=[Depends(auth)])
+@app.post("/api/routine/{block_id}/done", dependencies=Auth)
 def block_done(block_id: str, body: DoneIn):
     d = body.date or repo.now().date().isoformat()
-    repo.set_block_done(block_id, d, body.done)
+    try:
+        repo.set_block_done(block_id, d, body.done)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
     return {"ok": True, "date": d, "done": body.done}
 
 
+# ------------------------------------------------------------------ audit
+@app.get("/api/audit", dependencies=Auth)
+def get_audit(date_: Optional[str] = Query(default=None, alias="date")):
+    d = date.fromisoformat(date_) if date_ else repo.now().date()
+    return audit.get(d)
+
+
+@app.post("/api/audit", dependencies=Auth)
+def post_audit(body: AuditIn):
+    d = date.fromisoformat(body.date) if body.date else repo.now().date()
+    if d > repo.now().date():
+        raise HTTPException(400, "Aane wale din ka audit nahi ho sakta.")
+    return audit.submit(d, [a.model_dump() for a in body.answers], body.learned, body.tomorrow_top, body.mood)
+
+
+@app.get("/api/audits", dependencies=Auth)
+def audits(limit: int = 14):
+    return {"audits": audit.history(min(limit, 60)), "streak": audit.streak(repo.now().date())}
+
+
+# ------------------------------------------------------------------ learning
+@app.get("/api/learning", dependencies=Auth)
+def learning_list():
+    nxt = learning.next_step()
+    return {"cards": learning.list_cards(), "week": learning.week_progress(),
+            "next": {"card_id": nxt[0]["id"], "step_id": nxt[1]["id"]} if nxt else None}
+
+
+@app.post("/api/learning", dependencies=Auth)
+def learning_add(body: CardIn):
+    try:
+        card = learning.add_card(body.title, body.notes, body.level, body.steps)
+    except ValueError as exc:
+        _bad(exc)
+    by = None
+    if body.auto_roadmap and not card["steps"]:
+        r = learning.generate_roadmap(card["id"])
+        card, by = r["card"], r["by"]
+    return {"card": card, "roadmap_by": by}
+
+
+@app.patch("/api/learning/{card_id}", dependencies=Auth)
+def learning_patch(card_id: str, body: CardPatch):
+    c = learning.update_card(card_id, **body.model_dump())
+    if not c:
+        raise HTTPException(404, "Card nahi mila")
+    return c
+
+
+@app.delete("/api/learning/{card_id}", dependencies=Auth)
+def learning_delete(card_id: str):
+    return {"ok": learning.delete_card(card_id)}
+
+
+@app.post("/api/learning/arrange", dependencies=Auth)
+def learning_arrange():
+    return learning.arrange()
+
+
+@app.post("/api/learning/reorder", dependencies=Auth)
+def learning_reorder(body: ReorderIn):
+    return {"cards": learning.reorder(body.ids)}
+
+
+@app.post("/api/learning/{card_id}/roadmap", dependencies=Auth)
+def learning_roadmap(card_id: str, replace: bool = False):
+    try:
+        return learning.generate_roadmap(card_id, replace=replace)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
+
+
+@app.post("/api/learning/{card_id}/steps", dependencies=Auth)
+def learning_add_step(card_id: str, body: StepIn):
+    try:
+        c = learning.add_step(card_id, body.title)
+    except ValueError as exc:
+        _bad(exc)
+    if not c:
+        raise HTTPException(404, "Card nahi mila")
+    return c
+
+
+@app.patch("/api/learning/{card_id}/steps/{step_id}", dependencies=Auth)
+def learning_set_step(card_id: str, step_id: str, body: StepPatch):
+    c = learning.set_step(card_id, step_id, body.done, body.title)
+    if not c:
+        raise HTTPException(404, "Card nahi mila")
+    return c
+
+
+@app.delete("/api/learning/{card_id}/steps/{step_id}", dependencies=Auth)
+def learning_delete_step(card_id: str, step_id: str):
+    return learning.delete_step(card_id, step_id)
+
+
 # ------------------------------------------------------------------ profile / memory / journal
-@app.get("/api/profile", dependencies=[Depends(auth)])
+@app.get("/api/profile", dependencies=Auth)
 def profile():
     p = repo.get_profile()
     p["journal"] = repo.list_journal(20)
     p["week"] = repo.week_stats(repo.now().date())
+    p["streak"] = audit.streak(repo.now().date())
     return p
 
 
-@app.patch("/api/profile", dependencies=[Depends(auth)])
+@app.patch("/api/profile", dependencies=Auth)
 def patch_profile(body: SettingsIn):
+    s = dict(body.settings or {})
+    if "theme" in s and s["theme"] not in THEMES:
+        _bad(ValueError("Unknown theme"))
     if body.name:
-        repo.get_profile()
-        from jarvis.db import get_db
-        get_db().profile.update_one({"_id": "me"}, {"$set": {"name": body.name.strip()[:40]}})
-    return repo.update_settings(body.settings or {})
+        repo.update_profile_fields(name=body.name.strip()[:60])
+    return repo.update_settings(s)
 
 
-@app.post("/api/profile/facts", dependencies=[Depends(auth)])
+@app.post("/api/profile/facts", dependencies=Auth)
 def add_fact(body: FactIn):
     return repo.add_fact(body.text)
 
 
-@app.delete("/api/profile/facts/{fact_id}", dependencies=[Depends(auth)])
+@app.delete("/api/profile/facts/{fact_id}", dependencies=Auth)
 def delete_fact(fact_id: str):
     return {"ok": repo.remove_fact(fact_id)}

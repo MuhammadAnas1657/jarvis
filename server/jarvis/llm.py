@@ -22,8 +22,15 @@ class LLMUnavailable(RuntimeError):
     pass
 
 
+def _user_keys() -> List[str]:
+    """Admin -> server keys (GROQ_API_KEYS); other users -> their own saved key."""
+    from jarvis.context import _current
+    u = _current.get()
+    return list(u.groq_keys) if u is not None else list(get_settings().groq_keys)
+
+
 def _keys() -> List[str]:
-    keys = list(get_settings().groq_keys)
+    keys = _user_keys()
     if not keys:
         return []
     start = random.randrange(len(keys))
@@ -34,7 +41,7 @@ def _keys() -> List[str]:
 
 
 def available() -> bool:
-    return bool(get_settings().groq_keys)
+    return bool(_user_keys())
 
 
 def _request(method_path: str, *, json_body=None, files=None, data=None, timeout=45) -> Dict[str, Any]:
@@ -66,9 +73,11 @@ def _request(method_path: str, *, json_body=None, files=None, data=None, timeout
 
 
 def chat(messages: List[Dict[str, Any]], tools: Optional[List[Dict[str, Any]]] = None,
-         temperature: float = 0.2) -> Dict[str, Any]:
+         temperature: float = 0.2, json_mode: bool = False) -> Dict[str, Any]:
     """Returns the assistant message dict ({content, tool_calls?})."""
     body: Dict[str, Any] = {"model": get_settings().llm_model, "messages": messages, "temperature": temperature}
+    if json_mode:
+        body["response_format"] = {"type": "json_object"}
     if tools:
         body["tools"] = tools
         body["tool_choice"] = "auto"

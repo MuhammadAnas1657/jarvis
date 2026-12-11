@@ -36,7 +36,11 @@ def _split_keys(raw: str) -> List[str]:
 class Settings:
     mongodb_uri: str = field(default_factory=lambda: os.environ.get("MONGODB_URI", ""))
     mongodb_db: str = field(default_factory=lambda: os.environ.get("MONGODB_DB", "jarvis"))
-    app_token: str = field(default_factory=lambda: os.environ.get("JARVIS_TOKEN", ""))
+    jwt_secret: str = field(default_factory=lambda: os.environ.get("JWT_SECRET", ""))
+    admin_email: str = field(default_factory=lambda: os.environ.get("ADMIN_EMAIL", ""))
+    public_url: str = field(default_factory=lambda: os.environ.get("JARVIS_PUBLIC_URL", ""))
+    apk_url: str = field(default_factory=lambda: os.environ.get(
+        "JARVIS_APK_URL", "https://github.com/MuhammadAnas1657/jarvis/releases/latest/download/jarvis.apk"))
     groq_keys: List[str] = field(default_factory=lambda: _split_keys(os.environ.get("GROQ_API_KEYS", "")))
     groq_base_url: str = field(default_factory=lambda: os.environ.get("GROQ_BASE_URL", "https://api.groq.com/openai/v1"))
     llm_model: str = field(default_factory=lambda: os.environ.get("GROQ_LLM_MODEL", "llama-3.3-70b-versatile"))

@@ -88,3 +88,18 @@ export function onNudgeTap(cb: (kind: string) => void) {
   });
   return () => { h.then((x) => x.remove()); };
 }
+
+/** Admin: show a notification when new signups are waiting for approval. */
+export async function notifyPendingUsers(count: number) {
+  const prev = Number(localStorage.getItem('jarvis.pendingSeen') ?? '0');
+  localStorage.setItem('jarvis.pendingSeen', String(count));
+  if (count <= prev) return false;
+  if (isNative() && (await notificationStatus()) === 'granted') {
+    await ensureChannel();
+    await LocalNotifications.schedule({
+      notifications: [{ id: 99, title: 'Naya user approval maang raha hai', body: `${count} account review mein hain. Tap karke allow karein.`,
+        channelId: CHANNEL, schedule: { at: new Date(Date.now() + 1000), allowWhileIdle: true }, extra: { kind: 'admin_pending' } }],
+    });
+  }
+  return true;
+}

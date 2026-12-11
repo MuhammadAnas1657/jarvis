@@ -1,14 +1,21 @@
 name: Android APK
 
+# Builds the Android app and publishes it as the latest GitHub Release asset
+# (jarvis.apk), which the website's "Mobile app download" button links to:
+# https://github.com/<owner>/<repo>/releases/latest/download/jarvis.apk
+
 on:
   workflow_dispatch:
-    inputs:
-      server_url:
-        description: "Optional: your Vercel URL, pre-filled on the app's first screen"
-        required: false
   push:
     branches: [main]
     paths: ["web/**", ".github/workflows/android.yml"]
+
+permissions:
+  contents: write
+
+env:
+  # Address the app talks to. Override with a repository variable JARVIS_SERVER_URL.
+  SERVER_URL: ${{ vars.JARVIS_SERVER_URL || 'https://jarvis-jet-seven-56.vercel.app' }}
 
 jobs:
   apk:
@@ -35,18 +42,30 @@ jobs:
       - name: Build web app
         run: |
           npm ci
-          VITE_DEFAULT_SERVER="${{ github.event.inputs.server_url }}" npm run build
+          VITE_DEFAULT_SERVER="$SERVER_URL" npm run build
 
       - name: Sync into Android project
         run: npx cap sync android
 
-      - name: Build debug APK
+      - name: Build APK
         working-directory: web/android
         run: |
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
+          cp app/build/outputs/apk/debug/app-debug.apk "$GITHUB_WORKSPACE/jarvis.apk"
 
       - uses: actions/upload-artifact@v4
         with:
           name: jarvis-apk
-          path: web/android/app/build/outputs/apk/debug/app-debug.apk
+          path: jarvis.apk
+
+      - name: Publish as latest release
+        working-directory: .
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG="apk-${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" jarvis.apk \
+            --title "Jarvis Android ${GITHUB_RUN_NUMBER}" \
+            --notes "Built from ${GITHUB_SHA::7}. Install jarvis.apk on Android (allow installing unknown apps)." \
+            --latest

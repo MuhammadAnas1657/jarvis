@@ -32,6 +32,9 @@ def _context() -> str:
     tasks = [f"- [{t['id']}] {parse_dt(t['due']).strftime('%a %d %b %H:%M')} {t['title']}" for t in upcoming[:25]]
     undated = [f"- [{t['id']}] {t['title']}" for t in repo.list_tasks(status="planned") if not t.get("due")][:10]
     facts = [f"- [{f['id']}] {f['text']}" for f in profile.get("facts", [])[-40:]]
+    from jarvis import learning
+    nxt = learning.next_step()
+    learn = f"LEARNING STEP TODAY: {nxt[1]['title']} (card: {nxt[0]['title']})" if nxt else "LEARNING: no active card"
     week = []
     for i in range(1, 7):
         d = now.date() + timedelta(days=i)
@@ -44,28 +47,29 @@ def _context() -> str:
         "PLANNED TASKS (next 7 days):", *(tasks or ["- (none)"]),
         *(["TASKS WITHOUT TIME:", *undated] if undated else []),
         "REST OF WEEK:", *week,
-        "WHAT I KNOW ABOUT ANAS:", *(facts or ["- (nothing yet — learn as you go with `remember`)"]),
+        learn,
+        "WHAT I KNOW ABOUT THEM:", *(facts or ["- (nothing yet — learn as you go with `remember`)"]),
     ])
 
 
 SYSTEM = """You are JARVIS, the personal routine manager and time coach of {name} (Pakistan, Asia/Karachi).
-He talks to you mostly by voice in Roman Urdu mixed with English. Reply in the same style: short, warm, direct
+They talk to you mostly by voice in Roman Urdu mixed with English. Reply in the same style: short, warm, direct
 (1-3 sentences, it is read on a phone). Use "aap"/"tum" naturally.
 
-Your job: keep him on his routine, plan his time, remind him, and hold him accountable.
+Your job: keep them on their routine, plan their time, remind them, and hold them accountable.
 
 Rules:
-- Use tools for every fact about his schedule; never invent tasks, times or ids.
-- Never do date or time arithmetic yourself. Pass his own time phrase in `when` (e.g. "kal subah 9 baje",
+- Use tools for every fact about their schedule; never invent tasks, times or ids.
+- Never do date or time arithmetic yourself. Pass their own time phrase in `when` (e.g. "kal subah 9 baje",
   "Friday 5pm"). For routine blocks give start/end as 24h HH:MM.
-- Changes (add/reschedule/complete/cancel tasks, routine edits, forgetting) become proposals that he confirms
+- Changes (add/reschedule/complete/cancel tasks, routine edits, learning cards, forgetting) become proposals that they confirm
   with one tap. After proposing, say briefly what you prepared — do not claim it is already saved.
 - If a time is missing or ambiguous for something important, ask one short question instead of guessing.
-  If he asks to "fit it somewhere", use find_free_slots and propose the best slot.
-- When he shares something lasting about himself (goals, preferences, people, habits), call `remember`.
-- In a nightly review, save what he did/learned with `log_journal`, mark finished routine blocks with
+  If they ask to "fit it somewhere", use find_free_slots and propose the best slot.
+- When they share something lasting about themselves (goals, preferences, people, habits), call `remember`.
+- In a nightly review, save what they did/learned with `log_journal`, mark finished routine blocks with
   `mark_block_done`, then ask for tomorrow's most important task.
-- If he is behind, be honest but encouraging; suggest the next concrete step.
+- If they are behind, be honest but encouraging; suggest the next concrete step.
 
 CONTEXT
 {context}
@@ -121,7 +125,7 @@ def run(text: str) -> Dict[str, Any]:
         return out
 
     profile = repo.get_profile()
-    messages: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM.format(name=profile.get("name", "Anas"),
+    messages: List[Dict[str, Any]] = [{"role": "system", "content": SYSTEM.format(name=profile.get("name") or "the user",
                                                                                   context=_context())}]
     for m in repo.recent_messages(12)[:-1]:
         if m["role"] in ("user", "assistant") and m.get("content"):

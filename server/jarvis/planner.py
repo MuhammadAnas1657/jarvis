@@ -25,7 +25,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "weekly_review_day": "Sunday",
     "weekly_review_time": "21:00",
     "nudges_enabled": True,
+    "theme": "sage",
+    "wake_time": "06:00",
+    "sleep_time": "23:00",
+    "learning_minutes": 45,
+    "learning_time": "21:00",
+    "learning_days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
 }
+
+THEMES = ["sage", "jarvis", "ultron", "cyber", "techy", "daylight"]
 
 
 @dataclass
@@ -119,7 +127,8 @@ def free_slots(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, A
 
 def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any]],
              done_block_ids: Optional[set] = None, settings: Optional[Dict[str, Any]] = None,
-             owner: str = "Anas", week_stats: Optional[Dict[str, Any]] = None) -> List[Nudge]:
+             owner: str = "Anas", week_stats: Optional[Dict[str, Any]] = None,
+             learning_step: Optional[str] = None) -> List[Nudge]:
     s = merged_settings(settings)
     if not s.get("nudges_enabled", True):
         return []
@@ -160,8 +169,12 @@ def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any
         nudges.append(Nudge(f"checkin:{ds}", "midday_checkin", "Check-in: din kaisa ja raha hai?",
                             "Jo blocks ho gaye unhein done mark kar do — ya bas bol do.", checkin))
 
-    nudges.append(Nudge(f"night:{ds}", "nightly_review", "Raat ka review (2 min)",
-                        "Kya kiya, kya seekha, kal ka sab se zaroori kaam kya hai? Mic dabao aur bol do.",
+    if learning_step and weekday in (s.get("learning_days") or WEEKDAYS):
+        nudges.append(Nudge(f"learn:{ds}", "learning", f"Seekhne ka waqt ({int(s['learning_minutes'])} min)",
+                            f"Aaj ka step: {learning_step}", at_time(day, s["learning_time"])))
+
+    nudges.append(Nudge(f"night:{ds}", "nightly_review", "Raat ka audit (2 min)",
+                        "Aaj ke kaam: kya hua, kya reh gaya, kal kya karna hai? Tap karo aur audit karo.",
                         at_time(day, s["nightly_review"])))
 
     if weekday.lower() == str(s["weekly_review_day"]).lower():

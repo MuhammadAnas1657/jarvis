@@ -5,3 +5,6 @@ pymongo>=4.8,<5
 requests>=2.31
 dateparser>=1.2
 tzdata>=2024.1
+bcrypt>=4.1
+PyJWT>=2.8
+cryptography>=42

@@ -51,6 +51,11 @@ def resolve_datetime(text: str, base: Optional[datetime] = None) -> Tuple[dateti
     return dt.astimezone(TZ), analysis.get("clarification")
 
 
+def _slots(d: date, routine, tasks):
+    st = repo.get_profile()["settings"]
+    return free_slots(d, routine, tasks, wake=st["wake_time"], sleep=st["sleep_time"])
+
+
 def _day_view(d: date) -> Dict[str, Any]:
     routine = repo.list_routine()
     tasks = repo.list_tasks(status="planned")
@@ -62,7 +67,7 @@ def _day_view(d: date) -> Dict[str, Any]:
                      "done": b["id"] in done} for b in blocks_for_day(routine, d)],
         "tasks": [{"id": t["id"], "title": t["title"], "due": t["due"], "priority": t["priority"]}
                   for t in tasks_for_day(tasks, d)],
-        "free_slots": free_slots(d, routine, tasks),
+        "free_slots": _slots(d, routine, tasks),
     }
 
 
@@ -73,7 +78,7 @@ def t_get_day(date_text: str = "") -> Dict[str, Any]:
 
 def t_find_free_slots(date_text: str = "", minutes: int = 30) -> Dict[str, Any]:
     d = resolve_date(date_text)
-    slots = [s for s in free_slots(d, repo.list_routine(), repo.list_tasks(status="planned")) if s["minutes"] >= int(minutes)]
+    slots = [s for s in _slots(d, repo.list_routine(), repo.list_tasks(status="planned")) if s["minutes"] >= int(minutes)]
     return {"date": d.isoformat(), "weekday": WEEKDAYS[d.weekday()], "slots": slots}
 
 
@@ -89,7 +94,18 @@ def t_get_routine(day: str = "") -> Dict[str, Any]:
                         for b in blocks]}
 
 
+def t_get_learning() -> Dict[str, Any]:
+    from jarvis import learning
+    return {"cards": [{"id": c["id"], "title": c["title"], "status": c["status"], "progress": c["progress"],
+                       "next_steps": [x["title"] for x in c["steps"] if not x["done"]][:3]} for c in learning.list_cards()]}
+
+
 # ------------------------------------------------------------ write tools -> proposals
+def p_add_learning_card(title: str, notes: str = "", level: str = "beginner") -> Dict[str, Any]:
+    return repo.add_proposal("add_learning_card", {"title": title, "notes": notes, "level": level},
+                             f"Learning card: {title} (roadmap khud ban jayega)")
+
+
 def p_add_task(title: str, when: str = "", duration_minutes: int = 30, priority: str = "normal",
                notes: str = "") -> Dict[str, Any]:
     due, note = resolve_datetime(when) if when else (None, None)
@@ -197,6 +213,10 @@ def apply_proposal(p: Dict[str, Any]) -> Any:
         return repo.delete_block(a["block_id"])
     if k == "forget":
         return repo.remove_fact(a["fact_id"])
+    if k == "add_learning_card":
+        from jarvis import learning
+        card = learning.add_card(a["title"], a.get("notes", ""), a.get("level", "beginner"))
+        return learning.generate_roadmap(card["id"])["card"]
     raise ValueError(f"Unknown proposal kind {k}")
 
 
@@ -232,10 +252,14 @@ REGISTRY: Dict[str, Tuple[Callable[..., Any], Dict[str, Any]]] = {
         {"block_id": S, "title": S, "start": S, "end": S, "day": S}, ["block_id"])),
     "remove_routine_block": (p_remove_routine_block, _schema("remove_routine_block", "Propose deleting a routine block.",
                                                              {"block_id": S}, ["block_id"])),
+    "get_learning": (t_get_learning, _schema("get_learning", "His learning cards (topics), progress and next steps.", {}, [])),
+    "add_learning_card": (p_add_learning_card, _schema(
+        "add_learning_card", "Propose a new learning topic card; a step roadmap is generated on confirm.",
+        {"title": S, "notes": S, "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]}}, ["title"])),
     "forget": (p_forget, _schema("forget", "Propose deleting a remembered fact.", {"fact_id": S}, ["fact_id"])),
-    "remember": (r_remember, _schema("remember", "Save a lasting fact about Anas (preferences, goals, people, habits). No confirmation needed.",
+    "remember": (r_remember, _schema("remember", "Save a lasting fact about the user (preferences, goals, people, habits). No confirmation needed.",
                                      {"fact": S}, ["fact"])),
-    "log_journal": (r_log_journal, _schema("log_journal", "Save what Anas did/learned/felt today (nightly review). No confirmation needed.",
+    "log_journal": (r_log_journal, _schema("log_journal", "Save what the user did/learned/felt today (nightly review). No confirmation needed.",
                                            {"text": S, "date_text": DATE}, ["text"])),
     "mark_block_done": (r_mark_block_done, _schema("mark_block_done", "Mark a routine block as done (or not) for a day.",
                                                    {"block_id": S, "date_text": DATE, "done": {"type": "boolean"}}, ["block_id"])),

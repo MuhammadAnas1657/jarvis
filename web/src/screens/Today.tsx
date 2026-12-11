@@ -2,7 +2,7 @@ import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Block, Day, Slot, Task } from '../api';
 import { Proposals } from '../ui/Proposals';
 import { Sheet } from '../ui/Sheet';
-import { IconCheck, IconLeft, IconRight } from '../ui/icons';
+import { IconCheck, IconLeft, IconMoon, IconRight } from '../ui/icons';
 import { useToast } from '../ui/toast';
 import { addDays, ampm, duration, fmt, greeting, isoHHMM, longDate, nowPK, skyAt, toMin } from '../time';
 
@@ -33,7 +33,7 @@ function buildRows(day: Day, nowMin: number | null): Row[] {
   return rows.sort((a, b) => a.start.localeCompare(b.start) || (a.kind === 'gap' ? 1 : -1));
 }
 
-export function Today({ refreshKey, onChanged, week }: { refreshKey: number; onChanged: () => void; week?: { percent: number; done: number; total: number } }) {
+export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning }: { refreshKey: number; onChanged: () => void; week?: { percent: number; done: number; total: number }; onOpenAudit: () => void; onOpenLearning: () => void }) {
   const [date, setDate] = useState(nowPK().date);
   const [day, setDay] = useState<Day | null>(null);
   const [err, setErr] = useState<string | null>(null);
@@ -80,6 +80,7 @@ export function Today({ refreshKey, onChanged, week }: { refreshKey: number; onC
           <p className="h-sub">{isToday ? `${greeting(now.minutes)}, ${longDate(date)}` : longDate(date)}</p>
         </div>
         <div className="daynav">
+          <button className="iconbtn" aria-label="Raat ka audit" onClick={onOpenAudit}><IconMoon size={20} /></button>
           <button className="iconbtn" aria-label="Pichla din" onClick={() => setDate(addDays(date, -1))}><IconLeft /></button>
           <button className="iconbtn" aria-label="Agla din" onClick={() => setDate(addDays(date, 1))}><IconRight /></button>
         </div>
@@ -95,6 +96,26 @@ export function Today({ refreshKey, onChanged, week }: { refreshKey: number; onC
 
       {err && <div className="banner error" role="alert"><span className="grow">{err}</span><button className="btn" onClick={load}>Dobara</button></div>}
       {day && <Proposals items={day.proposals} onDone={onChanged} />}
+
+      {isToday && day && !day.audit_done && now.minutes >= 17 * 60 && (
+        <div className="audit-cta">
+          <div className="grow"><b>Raat ka audit baqi hai</b><div className="muted">2 minute: kya hua, kya reh gaya, kal kya karna hai.</div></div>
+          <button className="btn primary" onClick={onOpenAudit}>Audit karo</button>
+        </div>
+      )}
+
+      {isToday && day?.learning && (
+        <div className="today-learn">
+          <div className="grow">
+            <div className="muted" style={{ fontSize: 14 }}>Aaj seekhna · {day.learning.card}</div>
+            <button className="linkbtn" style={{ padding: 0, textAlign: 'left', textDecoration: 'none', fontSize: 17 }} onClick={onOpenLearning}>{day.learning.step}</button>
+          </div>
+          <button className="check" aria-label={`${day.learning.step} done karo`} onClick={async () => {
+            try { await api.setStep(day.learning!.card_id, day.learning!.step_id, true); toast('Step ho gaya — shabash'); onChanged(); }
+            catch (e) { toast((e as Error).message); }
+          }}><IconCheck /></button>
+        </div>
+      )}
 
       {isToday && day && day.overdue.length > 0 && (
         <>

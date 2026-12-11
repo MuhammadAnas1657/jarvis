@@ -126,6 +126,17 @@ def reorder(ids: List[str]) -> List[Dict[str, Any]]:
     return list_cards()
 
 
+def steps_done_on(day) -> List[Dict[str, Any]]:
+    """Learning steps ticked on `day` (so Today can show them ticked, and untick them)."""
+    iso = day.isoformat()
+    out = []
+    for c in list_cards():
+        for s in c.get("steps", []):
+            if s.get("done") and (s.get("done_at") or "")[:10] == iso:
+                out.append({"card": c["title"], "card_id": c["id"], "step": s["title"], "step_id": s["id"]})
+    return out
+
+
 def next_step() -> Optional[Tuple[Dict[str, Any], Dict[str, Any]]]:
     for c in list_cards():
         if c.get("status") != "active":

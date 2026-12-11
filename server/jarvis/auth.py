@@ -17,7 +17,7 @@ import hashlib
 import re
 import time
 from datetime import timedelta
-from typing import Any, Dict, Optional
+from typing import List, Any, Dict, Optional
 
 import bcrypt
 import jwt
@@ -65,7 +65,7 @@ def is_admin_email(email: str) -> bool:
 def public_user(u: Dict[str, Any]) -> Dict[str, Any]:
     return {"id": u["_id"] if "_id" in u else u["id"], "email": u["email"], "name": u.get("name", ""),
             "status": u["status"], "role": u.get("role", "user"), "created_at": u.get("created_at"),
-            "has_groq_key": bool(u.get("groq_key_enc")) or u.get("role") == "admin"}
+            "has_groq_key": bool(u.get("groq_key_enc"))}
 
 
 # ------------------------------------------------------------------ signup / login
@@ -146,12 +146,14 @@ def resolve(token: str) -> CurrentUser:
     if u.get("pw_changed_at") and claims.get("iat", 0) < u["pw_changed_at"]:
         raise AuthError(401, "Your password was changed. Please log in again.")
     is_admin = u.get("role") == "admin"
-    keys = list(get_settings().groq_keys) if is_admin else []
-    if not is_admin and u.get("groq_key_enc"):
+    keys: List[str] = []
+    if u.get("groq_key_enc"):
         try:
             keys = [_fernet().decrypt(u["groq_key_enc"].encode()).decode()]
         except InvalidToken:
             keys = []
+    if is_admin:  # the admin's own key first, then the server pool (GROQ_API_KEYS)
+        keys += [k for k in get_settings().groq_keys if k not in keys]
     return CurrentUser(uid=u["_id"], email=u["email"], name=u.get("name", ""), is_admin=is_admin, groq_keys=keys)
 
 

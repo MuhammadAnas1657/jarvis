@@ -23,7 +23,7 @@ class LLMUnavailable(RuntimeError):
 
 
 def _user_keys() -> List[str]:
-    """Admin -> server keys (GROQ_API_KEYS); other users -> their own saved key."""
+    """The user's own saved key; the admin also falls back to the server keys (GROQ_API_KEYS)."""
     from jarvis.context import _current
     u = _current.get()
     return list(u.groq_keys) if u is not None else list(get_settings().groq_keys)
@@ -42,6 +42,17 @@ def _keys() -> List[str]:
 
 def available() -> bool:
     return bool(_user_keys())
+
+
+def check_key(key: str) -> Optional[bool]:
+    """True if Groq accepts the key, False if it rejects it, None if Groq could not be reached."""
+    try:
+        r = requests.get(f"{get_settings().groq_base_url}/models", headers={"Authorization": f"Bearer {key}"}, timeout=8)
+    except requests.RequestException:
+        return None
+    if r.status_code in (401, 403):
+        return False
+    return True if r.ok else None
 
 
 def _request(method_path: str, *, json_body=None, files=None, data=None, timeout=45) -> Dict[str, Any]:

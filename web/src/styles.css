@@ -561,3 +561,71 @@ a:hover > .ic-phone .arrow, button:hover > .ic-phone .arrow { transform: transla
 @keyframes spark { 0%, 100% { transform: rotate(0) scale(1); } 50% { transform: rotate(18deg) scale(1.12); } }
 .update-notes { white-space: pre-wrap; font: 14px/1.45 var(--body); background: var(--paper-2); border-radius: 10px; padding: 10px 12px; margin: 10px 0 0; max-height: 180px; overflow: auto; }
 .update-hint { font-size: 13px; margin: 8px 0 0; }
+
+/* =====================================================================
+   TASK SHEET + DONE-BUT-UNDOABLE ITEMS
+   ===================================================================== */
+.tap { cursor: pointer; }
+.sheet-actions { display: flex; gap: 10px; padding: 12px 20px calc(12px + var(--safe-bottom, 0px)); }
+.sheet-actions .grow { flex: 1; }
+.btn.danger { color: var(--brick); border-color: var(--line); }
+.switch.small { padding: 4px 0 0; font-size: 15px; color: var(--moss); }
+.switch input[type='checkbox'] { width: 24px; height: 24px; accent-color: var(--saffron); }
+.chip-input { width: 128px; padding: 7px 12px; border-radius: 18px; font-size: 14px; min-height: 0; }
+.small-note { font-size: 14px; margin: 4px 0 0; }
+.today-learn + .today-learn { margin-top: 10px; }
+.today-learn .learn-step { padding: 0; text-align: left; text-decoration: none; font-size: 17px; }
+.today-learn.done .learn-step, .list li.done .blk-title { color: var(--moss); text-decoration: line-through; text-decoration-color: var(--done); text-decoration-thickness: 2px; }
+
+/* =====================================================================
+   SETTINGS — a list of sections; one opens at a time (side by side on desktop)
+   ===================================================================== */
+.set-wrap { margin-top: 18px; }
+.set-group { margin-bottom: 18px; }
+.set-group-title { font: 600 13px var(--body); color: var(--moss); margin: 0 0 6px 4px; }
+.set-row {
+  width: 100%; display: flex; align-items: center; gap: 14px; text-align: left; background: var(--sheet);
+  border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; margin-bottom: 8px; color: var(--ink);
+  transition: border-color .15s, transform .15s var(--spring);
+}
+.set-row:hover { border-color: var(--saffron); }
+.set-row:active { transform: scale(.99); }
+.set-row[aria-current='page'] { border-color: var(--saffron); box-shadow: var(--glow); }
+.set-row > svg:last-child { color: var(--moss); flex: none; }
+.set-ic { width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center; background: var(--paper-2); color: var(--saffron); flex: none; }
+.set-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.set-txt b { font-size: 16px; }
+.set-txt small { color: var(--moss); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.set-txt small.warn { color: var(--brick); font-weight: 600; }
+.set-panel { min-width: 0; }
+.set-back { display: inline-flex; align-items: center; gap: 4px; background: none; border: 0; color: var(--moss); padding: 4px 0; font-size: 15px; }
+.set-title { font: 700 26px var(--display); margin: 6px 0 10px; }
+.set-sub { font: 700 17px var(--display); margin: 26px 0 8px; }
+.set-panel .lead { margin-top: 0; }
+.set-card { border: 1.5px solid var(--line); border-radius: 14px; padding: 14px; background: var(--sheet); margin: 10px 0 6px; }
+.set-card .switch span { display: flex; flex-direction: column; gap: 4px; }
+.set-card .switch small { font-size: 13px; line-height: 1.35; }
+.set-empty { padding: 40px 0; }
+.keyform .steps-list { margin: 0 0 12px; padding-left: 20px; line-height: 1.6; }
+.keyform .steps-list a { color: var(--saffron); font-weight: 600; }
+.keyform code { background: var(--paper-2); padding: 1px 5px; border-radius: 5px; }
+.keyrow { display: flex; gap: 8px; }
+.keyrow .input { flex: 1; min-width: 0; }
+/* phone: either the list or the open section */
+@media (max-width: 959px) {
+  .set-wrap.has-open .set-list { display: none; }
+  .set-wrap:not(.has-open) .set-panel { display: none; }
+  .settings.screen .head { margin-bottom: 0; }
+}
+/* desktop: list on the left, section on the right */
+@media (min-width: 960px) {
+  .set-wrap { display: grid; grid-template-columns: 300px 1fr; gap: 32px; align-items: start; }
+  .set-list { position: sticky; top: 20px; }
+  .set-back { display: none; }
+  .set-panel { border: 1.5px solid var(--line); border-radius: 18px; padding: 22px 24px; background: var(--sheet); }
+  .set-panel .set-card { background: var(--paper); }
+}
+/* a key/voice prompt inside Talk */
+.talk-key { border: 1.5px solid var(--saffron); border-radius: 14px; padding: 14px; margin: 6px 0 14px; background: var(--sheet); }
+.talk-key h3 { margin: 0 0 6px; font: 700 18px var(--display); }
+@media (min-width: 960px) { .main-col .screen.settings { max-width: 1060px; } }

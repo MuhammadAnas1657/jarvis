@@ -1,8 +1,8 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { api, Block, Day, Slot, Task } from '../api';
 import { Proposals } from '../ui/Proposals';
-import { Sheet } from '../ui/Sheet';
-import { IconCheck, IconLeft, IconMoon, IconRight } from '../ui/icons';
+import { TaskSheet } from '../ui/TaskSheet';
+import { IconCheck, IconLeft, IconMoon, IconPlus, IconRight } from '../ui/icons';
 import { useToast } from '../ui/toast';
 import { addDays, ampm, duration, fmt, greeting, isoHHMM, longDate, nowPK, skyAt, toMin } from '../time';
 
@@ -38,7 +38,7 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
   const [day, setDay] = useState<Day | null>(null);
   const [err, setErr] = useState<string | null>(null);
   const [now, setNow] = useState(nowPK());
-  const [adding, setAdding] = useState<{ when: string; label: string } | null>(null);
+  const [editing, setEditing] = useState<{ task?: Task; time?: string } | null>(null);
   const toast = useToast();
 
   const load = useCallback(async () => {
@@ -61,10 +61,22 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
     setDay((d) => d && { ...d, blocks: d.blocks.map((x) => (x.id === b.id ? { ...x, done: !x.done } : x)) });
     try { await api.blockDone(b.id, date, !b.done); } catch (e) { toast((e as Error).message); load(); }
   };
-  const finishTask = async (t: Task) => {
-    try { await api.patchTask(t.id, { status: 'done' }); toast(`Done: ${t.title}`); onChanged(); }
+  // Ticking is a toggle: a finished task stays where it is (ticked) and can be unticked until the day is over.
+  const toggleTask = async (t: Task) => {
+    const next = t.status === 'done' ? 'planned' : 'done';
+    const flip = (l: Task[]) => l.map((x) => (x.id === t.id ? { ...x, status: next as Task['status'] } : x));
+    setDay((d) => d && { ...d, tasks: flip(d.tasks), inbox: flip(d.inbox), overdue: d.overdue.filter((x) => next === 'planned' || x.id !== t.id) });
+    try { await api.patchTask(t.id, { status: next }); if (next === 'done') toast(`Done: ${t.title}`); onChanged(); }
+    catch (e) { toast((e as Error).message); load(); }
+  };
+  const toggleStep = async (card_id: string, step_id: string, done: boolean) => {
+    try { await api.setStep(card_id, step_id, done); if (done) toast('Step done. Nice work!'); onChanged(); }
     catch (e) { toast((e as Error).message); }
   };
+  const taskCheck = (t: Task) => (
+    <button className={`check ${t.status === 'done' ? 'on' : ''}`} aria-pressed={t.status === 'done'}
+      aria-label={`${t.title}: ${t.status === 'done' ? 'done, tap to undo' : 'mark done'}`} onClick={() => toggleTask(t)}><IconCheck /></button>
+  );
 
   const nowRow = (
     <div className="now-row" key="now" aria-label={`Now ${now.hhmm}`}>
@@ -80,6 +92,7 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
           <p className="h-sub">{isToday ? `${greeting(now.minutes)}, ${longDate(date)}` : longDate(date)}</p>
         </div>
         <div className="daynav">
+          <button className="iconbtn" aria-label="Add a task" onClick={() => setEditing({})}><IconPlus size={20} /></button>
           <button className="iconbtn" aria-label="Nightly audit" onClick={onOpenAudit}><IconMoon size={20} /></button>
           <button className="iconbtn" aria-label="Previous day" onClick={() => setDate(addDays(date, -1))}><IconLeft /></button>
           <button className="iconbtn" aria-label="Next day" onClick={() => setDate(addDays(date, 1))}><IconRight /></button>
@@ -104,18 +117,19 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
         </div>
       )}
 
-      {isToday && day?.learning && (
-        <div className="today-learn">
-          <div className="grow">
-            <div className="muted" style={{ fontSize: 14 }}>Learn today: {day.learning.card}</div>
-            <button className="linkbtn" style={{ padding: 0, textAlign: 'left', textDecoration: 'none', fontSize: 17 }} onClick={onOpenLearning}>{day.learning.step}</button>
+      {isToday && day && [...(day.learning_done ?? []), ...(day.learning ? [day.learning] : [])].map((l, i, all) => {
+        const done = i < all.length - (day.learning ? 1 : 0);
+        return (
+          <div className={`today-learn ${done ? 'done' : ''}`} key={l.step_id}>
+            <div className="grow">
+              <div className="muted" style={{ fontSize: 14 }}>{done ? 'Learned today' : 'Learn today'}: {l.card}</div>
+              <button className="linkbtn learn-step" onClick={onOpenLearning}>{l.step}</button>
+            </div>
+            <button className={`check ${done ? 'on' : ''}`} aria-pressed={done} aria-label={`${l.step}: ${done ? 'done, tap to undo' : 'mark done'}`}
+              onClick={() => toggleStep(l.card_id, l.step_id, !done)}><IconCheck /></button>
           </div>
-          <button className="check" aria-label={`Mark ${day.learning.step} done`} onClick={async () => {
-            try { await api.setStep(day.learning!.card_id, day.learning!.step_id, true); toast('Step done. Nice work!'); onChanged(); }
-            catch (e) { toast((e as Error).message); }
-          }}><IconCheck /></button>
-        </div>
-      )}
+        );
+      })}
 
       {isToday && day && day.overdue.length > 0 && (
         <>
@@ -123,8 +137,8 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
           <ul className="list">
             {day.overdue.map((t) => (
               <li key={t.id}>
-                <div className="grow"><div className="blk-title">{t.title}</div><div className="blk-meta alert-line">{t.due && `${longDate(t.due.slice(0, 10))}, ${fmt(isoHHMM(t.due))} ${ampm(isoHHMM(t.due))}`}</div></div>
-                <button className="check" aria-label={`Mark ${t.title} done`} onClick={() => finishTask(t)}><IconCheck /></button>
+                <div className="grow tap" role="button" tabIndex={0} onClick={() => setEditing({ task: t })}><div className="blk-title">{t.title}</div><div className="blk-meta alert-line">{t.due && `${longDate(t.due.slice(0, 10))}, ${fmt(isoHHMM(t.due))} ${ampm(isoHHMM(t.due))}`}</div></div>
+                {taskCheck(t)}
               </li>
             ))}
           </ul>
@@ -160,16 +174,17 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
                     </div>
                   )}
                   {r.kind === 'task' && (
-                    <div className={`blk ${past ? 'past' : ''}`}>
-                      <div className="body">
+                    <div className={`blk ${r.task.status === 'done' ? 'done' : ''} ${past ? 'past' : ''}`}>
+                      <div className="body tap" role="button" tabIndex={0} aria-label={`Edit ${r.task.title}`} onClick={() => setEditing({ task: r.task })}
+                        onKeyDown={(e) => e.key === 'Enter' && setEditing({ task: r.task })}>
                         <p className="blk-title"><span className={`tag-task ${r.task.priority === 'high' ? 'tag-high' : ''}`}>{r.task.priority === 'high' ? 'Priority' : 'Task'}</span>{r.task.title}</p>
-                        {r.task.notes && <div className="blk-meta">{r.task.notes}</div>}
+                        <div className="blk-meta">{fmt(r.start)}–{fmt(r.end)} {ampm(r.end)} · {duration(r.task.duration_minutes || 30)}{r.task.notes ? ` · ${r.task.notes}` : ''}</div>
                       </div>
-                      <button className="check" aria-label={`Mark ${r.task.title} done`} onClick={() => finishTask(r.task)}><IconCheck /></button>
+                      {taskCheck(r.task)}
                     </div>
                   )}
                   {r.kind === 'gap' && (
-                    <button className="gap-btn" onClick={() => setAdding({ when: `${date}T${r.start}:00+05:00`, label: `${fmt(r.start)} ${ampm(r.start)}` })}>
+                    <button className="gap-btn" onClick={() => setEditing({ time: r.start })}>
                       <b>{duration(r.slot.minutes)} free</b>. Add something here?
                     </button>
                   )}
@@ -186,41 +201,16 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
           <h2 className="h-section">Anytime tasks</h2>
           <ul className="list">
             {day.inbox.map((t) => (
-              <li key={t.id}><div className="grow blk-title">{t.title}</div>
-                <button className="check" aria-label={`Mark ${t.title} done`} onClick={() => finishTask(t)}><IconCheck /></button></li>
+              <li key={t.id} className={t.status === 'done' ? 'done' : ''}>
+                <div className="grow blk-title tap" role="button" tabIndex={0} onClick={() => setEditing({ task: t })}>{t.title}</div>
+                {taskCheck(t)}
+              </li>
             ))}
           </ul>
         </>
       )}
 
-      {day && day.done_tasks.length > 0 && (
-        <>
-          <h2 className="h-section">Completed</h2>
-          <ul className="list">{day.done_tasks.map((t) => <li key={t.id} className="muted">{t.title}</li>)}</ul>
-        </>
-      )}
-
-      {adding && <QuickAdd when={adding.when} label={adding.label} onClose={() => setAdding(null)} onSaved={() => { setAdding(null); onChanged(); }} />}
+      {editing && <TaskSheet task={editing.task} date={date} time={editing.time} onClose={() => setEditing(null)} onSaved={() => { setEditing(null); onChanged(); }} />}
     </main>
-  );
-}
-
-function QuickAdd({ when, label, onClose, onSaved }: { when: string; label: string; onClose: () => void; onSaved: () => void }) {
-  const [title, setTitle] = useState('');
-  const [busy, setBusy] = useState(false);
-  const toast = useToast();
-  const save = async () => {
-    if (!title.trim()) return;
-    setBusy(true);
-    try { await api.addTask(title.trim(), when); toast('Task added'); onSaved(); }
-    catch (e) { toast((e as Error).message); setBusy(false); }
-  };
-  return (
-    <Sheet title={`At ${label}`} onClose={onClose}>
-      <label className="field"><span>What do you want to do?</span>
-        <input className="input" autoFocus value={title} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && save()} placeholder="e.g. React course, module 3" />
-      </label>
-      <button className="btn primary wide" disabled={busy || !title.trim()} onClick={save}>Add task</button>
-    </Sheet>
   );
 }

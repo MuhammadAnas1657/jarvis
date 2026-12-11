@@ -179,7 +179,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
             </button>
           </div>
         </nav>
-        {talk && <Talk autoRecord={talk.auto} onClose={() => setTalk(null)} onChanged={changed} />}
+        {talk && <Talk autoRecord={talk.auto} hasAI={me.llm} onKeySaved={() => { reloadMe(); }} onClose={() => setTalk(null)} onChanged={changed} />}
       </div>
     </div>
   );

@@ -238,12 +238,13 @@ def update_task(task_id: str, **changes) -> Optional[Dict[str, Any]]:
         if v is None:
             continue
         if k == "due":
-            sets["due"] = v.astimezone(TZ).isoformat() if isinstance(v, datetime) else v
+            sets["due"] = v.astimezone(TZ).isoformat() if isinstance(v, datetime) else (v or None)
         elif k == "status" and v in ("planned", "done", "cancelled"):
             sets["status"] = v
-            if v == "done":
-                sets["done_at"] = now().isoformat()
-        elif k in ("title", "notes", "priority", "duration_minutes"):
+            sets["done_at"] = now().isoformat() if v == "done" else None
+        elif k == "duration_minutes":
+            sets[k] = max(5, min(int(v), 720))
+        elif k in ("title", "notes", "priority"):
             sets[k] = v
     if sets:
         get_db().tasks.update_one(_q({"_id": task_id}), {"$set": sets})

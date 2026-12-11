@@ -94,11 +94,16 @@ def parse_dt(value: Any) -> Optional[datetime]:
     return dt.astimezone(TZ)
 
 
+def _mins(m: int) -> str:
+    h, r = divmod(m, 60)
+    return f"{m} min" if not h else (f"{h} h" if not r else f"{h} h {r} min")
+
+
 def tasks_for_day(tasks: List[Dict[str, Any]], day: date) -> List[Dict[str, Any]]:
     out = []
     for t in tasks:
         due = parse_dt(t.get("due"))
-        if due and due.date() == day and t.get("status") == "planned":
+        if due and due.date() == day and t.get("status", "planned") == "planned":
             out.append(t)
     return sorted(out, key=lambda t: parse_dt(t["due"]))
 
@@ -160,7 +165,7 @@ def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any
         due = parse_dt(t["due"])
         nudges.append(Nudge(
             f"task:{t.get('id')}:{due.isoformat()}", "task_due", t.get("title", "Task"),
-            f"{fmt12(due)} par" + (f" — {t['notes']}" if t.get("notes") else ""),
+            f"At {fmt12(due)}, about {_mins(int(t.get('duration_minutes') or 30))}" + (f". {t['notes']}" if t.get("notes") else ""),
             due - timedelta(minutes=lead_t), {"task_id": t.get("id")}))
 
     checkin = at_time(day, s["midday_checkin"])

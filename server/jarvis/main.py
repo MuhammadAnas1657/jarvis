@@ -108,7 +108,7 @@ class AgentIn(BaseModel):
 class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
     when: Optional[str] = None
-    duration_minutes: int = 30
+    duration_minutes: int = Field(default=30, ge=5, le=720)
     priority: str = "normal"
     notes: str = ""
 
@@ -116,6 +116,8 @@ class TaskIn(BaseModel):
 class TaskPatch(BaseModel):
     title: Optional[str] = None
     when: Optional[str] = None
+    anytime: bool = False  # true clears the time (an "anytime" task)
+    duration_minutes: Optional[int] = Field(default=None, ge=5, le=720)
     status: Optional[str] = None
     notes: Optional[str] = None
     priority: Optional[str] = None
@@ -271,9 +273,10 @@ def change_password(body: PasswordIn):
 
 @app.put("/api/auth/groq-key", dependencies=Auth)
 def set_groq_key(body: GroqKeyIn):
-    if user().is_admin:
-        raise HTTPException(400, "The admin uses the server's keys.")
-    auth.set_groq_key(user().uid, body.key)
+    key = body.key.strip()
+    if llm.check_key(key) is False:
+        raise HTTPException(400, "Groq didn't accept this key. Copy it again from console.groq.com → API Keys.")
+    auth.set_groq_key(user().uid, key)
     return {"ok": True}
 
 
@@ -336,13 +339,17 @@ def _day(d: date) -> Dict[str, Any]:
     s = repo.get_profile()["settings"]
     done_ids = repo.done_block_ids(d.isoformat())
     start = datetime(d.year, d.month, d.day, tzinfo=repo.now().tzinfo)
+    done = repo.list_tasks(status="done", start=start, end=start + timedelta(days=1))
+    # Finished tasks stay on their day (ticked) so they can be unticked until the day is over.
+    on_day = tasks_for_day(planned + [dict(t, status="planned") for t in done], d)
+    done_set = {t["id"] for t in done}
     return {
         "date": d.isoformat(),
         "weekday": WEEKDAYS[d.weekday()],
         "blocks": [dict(b, done=b["id"] in done_ids) for b in blocks_for_day(routine, d)],
-        "tasks": tasks_for_day(planned, d),
-        "done_tasks": repo.list_tasks(status="done", start=start, end=start + timedelta(days=1)),
-        "free_slots": free_slots(d, routine, planned, wake=s["wake_time"], sleep=s["sleep_time"]),
+        "tasks": [dict(t, status="done" if t["id"] in done_set else "planned") for t in on_day],
+        "done_tasks": done,
+        "free_slots": free_slots(d, routine, planned + done, wake=s["wake_time"], sleep=s["sleep_time"]),
     }
 
 
@@ -356,11 +363,16 @@ def today(date_: Optional[str] = Query(default=None, alias="date")):
     now = repo.now()
     out["now"] = now.isoformat()
     out["proposals"] = repo.list_proposals()
+    today_iso = now.date().isoformat()
     out["inbox"] = [t for t in repo.list_tasks(status="planned") if not t.get("due")]
+    if d == now.date():  # anytime tasks ticked today stay visible until midnight
+        out["inbox"] += [t for t in repo.list_tasks(status="done")
+                         if not t.get("due") and (t.get("done_at") or "")[:10] == today_iso]
     out["overdue"] = repo.list_tasks(status="planned", end=now - timedelta(minutes=5))
     nxt = learning.next_step()
     out["learning"] = {"card": nxt[0]["title"], "card_id": nxt[0]["id"], "step": nxt[1]["title"],
                        "step_id": nxt[1]["id"]} if nxt else None
+    out["learning_done"] = learning.steps_done_on(d) if d == now.date() else []
     out["audit_done"] = bool(audit.get(d)["saved"])
     return out
 
@@ -474,8 +486,10 @@ def patch_task(task_id: str, body: TaskPatch):
         due = tools.resolve_datetime(body.when)[0] if body.when else None
     except ValueError as exc:
         _bad(exc)
+    if body.anytime:
+        due = ""
     return repo.update_task(task_id, title=body.title, due=due, status=body.status, notes=body.notes,
-                            priority=body.priority)
+                            priority=body.priority, duration_minutes=body.duration_minutes)
 
 
 @app.delete("/api/tasks/{task_id}", dependencies=Auth)

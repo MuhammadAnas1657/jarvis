@@ -69,6 +69,7 @@ export type Day = {
   date: string; weekday: string; now: string; blocks: Block[]; tasks: Task[]; done_tasks: Task[];
   free_slots: Slot[]; proposals: Proposal[]; inbox: Task[]; overdue: Task[];
   learning: { card: string; card_id: string; step: string; step_id: string } | null; audit_done: boolean;
+  learning_done: { card: string; card_id: string; step: string; step_id: string }[];
 };
 export type Nudge = { id: number; key: string; kind: string; title: string; body: string; at: string };
 export type AgentReply = {
@@ -136,9 +137,11 @@ export const api = {
   messages: () => request<{ messages: Message[] }>('/api/messages?limit=40'),
   confirm: (id: string) => request(`/api/proposals/${id}/confirm`, { method: 'POST' }),
   reject: (id: string) => request(`/api/proposals/${id}/reject`, { method: 'POST' }),
-  addTask: (title: string, when: string) => request<Task>('/api/tasks', { method: 'POST', body: json({ title, when: when || null }) }),
-  patchTask: (id: string, patch: Partial<{ status: string; when: string; title: string }>) =>
+  addTask: (t: { title: string; when: string | null; duration_minutes: number; priority?: string; notes?: string }) =>
+    request<Task>('/api/tasks', { method: 'POST', body: json(t) }),
+  patchTask: (id: string, patch: Partial<{ status: string; when: string; anytime: boolean; title: string; duration_minutes: number; priority: string; notes: string }>) =>
     request<Task>(`/api/tasks/${id}`, { method: 'PATCH', body: json(patch) }),
+  deleteTask: (id: string) => request<{ ok: boolean }>(`/api/tasks/${id}`, { method: 'DELETE' }),
   routine: () => request<{ routine: Block[]; days: string[] }>('/api/routine'),
   addBlock: (b: Omit<Block, 'id' | 'done'>) => request<Block>('/api/routine', { method: 'POST', body: json(b) }),
   patchBlock: (id: string, b: Partial<Block>) => request<Block>(`/api/routine/${id}`, { method: 'PATCH', body: json(b) }),

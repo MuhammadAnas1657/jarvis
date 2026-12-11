@@ -3,6 +3,7 @@
 import { Capacitor } from '@capacitor/core';
 import { LocalNotifications } from '@capacitor/local-notifications';
 import { api } from './api';
+import { ALARM_KINDS, alarmPrefs, alarmStatus, scheduleAlarms } from './alarm';
 
 const CHANNEL = 'jarvis-nudges';
 export const isNative = () => Capacitor.isNativePlatform();
@@ -52,8 +53,13 @@ export function syncNudges(): Promise<number> {
         await LocalNotifications.cancel({ notifications: pending.notifications.map((n) => ({ id: n.id })) });
       }
       const now = Date.now();
-      const list = nudges
-        .filter((n) => new Date(n.at).getTime() > now + 5000)
+      const upcoming = nudges.filter((n) => new Date(n.at).getTime() > now + 5000);
+      // Tasks, routine blocks and learning ring like an alarm clock; the rest stay notifications.
+      const ringing = alarmPrefs().on && (await alarmStatus()) !== null;
+      const asAlarm = ringing ? upcoming.filter((n) => ALARM_KINDS.includes(n.kind)) : [];
+      const armed = await scheduleAlarms(asAlarm.slice(0, 120).map((n) => ({ id: n.id, at: new Date(n.at).getTime(), title: n.title, body: n.body, kind: n.kind })));
+      const list = upcoming
+        .filter((n) => !(armed && ALARM_KINDS.includes(n.kind) && ringing))
         .slice(0, 60)
         .map((n) => ({
           id: n.id, title: n.title, body: n.body, channelId: CHANNEL,
@@ -62,7 +68,7 @@ export function syncNudges(): Promise<number> {
         }));
       if (list.length) await LocalNotifications.schedule({ notifications: list });
       localStorage.setItem('jarvis.lastSync', new Date().toISOString());
-      return list.length;
+      return list.length + armed;
     } finally {
       syncing = null;
     }

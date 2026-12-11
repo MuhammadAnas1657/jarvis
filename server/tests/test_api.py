@@ -148,7 +148,9 @@ def test_legacy_single_user_data_moves_to_admin(c):
     assert me["onboarded"] is True and me["settings"]["theme"] == "jarvis" and me["user"]["role"] == "admin"
 
 
-def test_own_groq_key_for_users_server_keys_for_admin(c, admin, H, monkeypatch):
+def test_own_groq_key_for_everyone(c, admin, H, monkeypatch):
+    from jarvis import llm
+    monkeypatch.setattr(llm, "check_key", lambda k: None if "c" * 40 in k else ("x" * 40 not in k))
     assert c.get("/api/auth/me", headers=H).json()["llm"] is False
     assert c.put("/api/auth/groq-key", headers=H, json={"key": "not-a-key"}).status_code == 400
     assert c.put("/api/auth/groq-key", headers=H, json={"key": "gsk_" + "a" * 40}).json()["ok"]
@@ -156,7 +158,32 @@ def test_own_groq_key_for_users_server_keys_for_admin(c, admin, H, monkeypatch):
     from jarvis.db import get_db
     stored = get_db().users.find_one({"email": "ali@example.com"})["groq_key_enc"]
     assert "gsk_" not in stored  # encrypted at rest
-    assert c.put("/api/auth/groq-key", headers=admin, json={"key": "gsk_" + "b" * 40}).status_code == 400
+    # Groq rejects the key -> clear message; Groq unreachable -> saved anyway
+    assert "didn't accept" in c.put("/api/auth/groq-key", headers=H, json={"key": "gsk_" + "x" * 40}).json()["detail"]
+    assert c.put("/api/auth/groq-key", headers=H, json={"key": "gsk_" + "c" * 40}).json()["ok"]
+    # the admin (no server keys here) can add a personal key too
+    assert c.get("/api/auth/me", headers=admin).json()["llm"] is False
+    assert c.put("/api/auth/groq-key", headers=admin, json={"key": "gsk_" + "b" * 40}).json()["ok"]
+    assert c.get("/api/auth/me", headers=admin).json()["llm"] is True
+
+
+def test_ticked_tasks_stay_on_their_day_and_can_be_unticked(c, H):
+    from jarvis import repo
+    d = repo.now().date().isoformat()
+    t = c.post("/api/tasks", headers=H, json={"title": "Call Ammi", "when": f"{d} 23:50", "duration_minutes": 45}).json()
+    assert t["duration_minutes"] == 45
+    any_ = c.post("/api/tasks", headers=H, json={"title": "Buy milk"}).json()
+    for x in (t, any_):
+        c.patch(f"/api/tasks/{x['id']}", headers=H, json={"status": "done"})
+    day = c.get("/api/today", headers=H).json()
+    assert [(x["title"], x["status"]) for x in day["tasks"]] == [("Call Ammi", "done")]
+    assert ("Buy milk", "done") in [(x["title"], x["status"]) for x in day["inbox"]]
+    c.patch(f"/api/tasks/{t['id']}", headers=H, json={"status": "planned"})
+    day = c.get("/api/today", headers=H).json()
+    assert day["tasks"][0]["status"] == "planned" and day["tasks"][0].get("done_at") is None
+    # edit: new length, then make it an anytime task
+    assert c.patch(f"/api/tasks/{t['id']}", headers=H, json={"duration_minutes": 90}).json()["duration_minutes"] == 90
+    assert c.patch(f"/api/tasks/{t['id']}", headers=H, json={"anytime": True}).json()["due"] is None
 
 
 def test_change_password_invalidates_old_sessions(c, H):

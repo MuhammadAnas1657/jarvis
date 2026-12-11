@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AgentReply, api, Message, Proposal } from '../api';
+import { GroqKeyForm } from '../ui/GroqKeyForm';
 import { Proposals } from '../ui/Proposals';
 import { Sheet } from '../ui/Sheet';
 import { IconMic, IconSend, IconStop } from '../ui/icons';
@@ -13,7 +14,7 @@ const STARTERS: Record<string, string[]> = {
   weekly_review: ['How did this week go?', 'Three goals for next week'],
 };
 
-export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => void; onChanged: () => void; autoRecord?: boolean; mode?: string }) {
+export function Talk({ onClose, onChanged, autoRecord, mode, hasAI = true, onKeySaved }: { onClose: () => void; onChanged: () => void; autoRecord?: boolean; mode?: string; hasAI?: boolean; onKeySaved?: () => void }) {
   const [lines, setLines] = useState<Line[]>([]);
   const [proposals, setProposals] = useState<Proposal[]>([]);
   const [text, setText] = useState('');
@@ -23,6 +24,8 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
   const [secs, setSecs] = useState(0);
   const end = useRef<HTMLDivElement>(null);
   const started = useRef(false);
+  const [needKey, setNeedKey] = useState(!hasAI);
+  useEffect(() => setNeedKey(!hasAI), [hasAI]);
 
   useEffect(() => {
     api.messages().then(({ messages }) =>
@@ -81,12 +84,13 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
     setBusy(true);
     try { handle(await api.voice(blob)); } catch (e) {
       setLines((l) => l.map((x, i) => (i === l.length - 1 && x.text === '🎙️ …' ? { ...x, text: '🎙️ Voice message' } : x)));
-      push('note', (e as Error).message);
+      if (/groq key/i.test((e as Error).message)) setNeedKey(true);
+      else push('note', (e as Error).message);
     } finally { setBusy(false); }
   };
 
   useEffect(() => {
-    if (autoRecord && !started.current) { started.current = true; startRec(); }
+    if (autoRecord && hasAI && !started.current) { started.current = true; startRec(); }
     return () => { rec?.cancel(); };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -114,6 +118,13 @@ export function Talk({ onClose, onChanged, autoRecord, mode }: { onClose: () => 
         </div>
       }
     >
+      {needKey && (
+        <div className="talk-key">
+          <h3>Turn on voice</h3>
+          <p className="muted" style={{ marginTop: 0 }}>Jarvis needs a free Groq key to understand your voice. It takes a minute, once. Until then you can type simple things like "gym tomorrow at 5".</p>
+          <GroqKeyForm active={false} onSaved={() => { setNeedKey(false); onKeySaved?.(); }} />
+        </div>
+      )}
       <div className="chat" aria-live="polite">
         {lines.length === 0 && !busy && (
           <>

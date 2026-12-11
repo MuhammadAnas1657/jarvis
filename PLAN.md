@@ -1,79 +1,79 @@
-# Jarvis: Personal Buddy & Business Workflow Engine (Implementation Plan)
+# Jarvis — Personal Routine Buddy (single source of truth)
 
-Handoff and status document. Read this and `AGENTS.md` first.
+Read this and `AGENTS.md` before changing anything. Owner: Anas (`Asia/Karachi`).
 
-## Goal
-24/7 personal accountability buddy, course-learning auditor, and business task engine for Anas (`Asia/Karachi`). Built on a standard **JS Frontend + Python Backend (FastAPI) + Native PostgreSQL Database** stack, plus a **Mobile App Installer** (1-Click PWA / QR Code on Desktop JS Frontend + `mobile/` Capacitor JS Android APK project). The user speaks or types tasks in mixed English and Roman-Urdu. Jarvis transcribes and extracts tasks via a 46-key rotating Groq pool (`whisper-large-v3-turbo` + `llama-3.3-70b-versatile`) with deterministic offline fallbacks, runs an Advisory Hard Routine Audit against the user's Fixed Weekly Routine, requires explicit user confirmation before scheduling or executing actions, and caches everything in an Offline-First JS client (`IndexedDB` + Service Worker) so alarms and reminders continue working when internet drops.
+## Goal (one sentence)
+Jarvis keeps Anas on his routine: **plan the day → nudge on time → check in → review at night → review the week.**
+Everything else (business engine, course quiz, PC control, APK, CalDAV) is secondary and frozen until the core loop
+works end-to-end every day.
 
-## Architecture & Standard 3-Step Workflow
-- **Database (pgAdmin)**: `postgresql://jarvis:jarvis@localhost:5432/jarvis` (configured in `backend/.env`)
-- **Backend (`backend/`)**:
-  ```powershell
-  cd c:\projects\jarvis\backend
-  .\venv\Scripts\activate
-  uvicorn main:app --reload --port 8000
-  ```
-- **Frontend (`frontend/`)**:
-  ```powershell
-  cd c:\projects\jarvis\frontend
-  npm run dev
-  ```
-
+## Architecture
 ```
-Server / Local Stack:
-  Native PostgreSQL 16 in pgAdmin (postgresql://jarvis:jarvis@localhost:5432/jarvis, backend/.env)
-  Python FastAPI Backend (backend/main.py -> jarvis/web.py on http://localhost:8000)
-    ├── 46-Key Groq Pool (jarvis/key_pool.py -> llama-3.3-70b-versatile & whisper-large-v3-turbo)
-    ├── Voice Capture & Mobile Installer (/api/voice/capture & /api/mobile/install-info)
-    ├── Deterministic Time Parser (jarvis/timeparse.py -> Roman-Urdu & English)
-    ├── Hard Routine Audit (jarvis/routine_audit.py -> Core vs. Overflow advisory split)
-    ├── Nightly & Course Audit (jarvis/course_audit.py -> reflection organizer + 2-Q recall quiz)
-    ├── Business & Small-Task Buddy (jarvis/business.py -> urgency ranker + draft/breakdown/SOP/research)
-    └── Confirm-First Guardrails (jarvis/store.py & jarvis/actions.py)
-
-Desktop JS Frontend (`frontend/` via `npm run dev`) & Mobile App (1-Click PWA + Capacitor Android APK in `mobile/`):
-  JS Frontend (frontend/index.html, frontend/src/app.js, frontend/public/sw.js) + Capacitor Mobile Wrapper (mobile/)
-  IndexedDB/LocalStorage Sync (GET /api/sync) + Browser/Phone Mic Recording (POST /api/voice/capture)
-  5s Local Offline Timer -> Reminders & Strict Proof-of-Wake ("Anas, wake up!") loop
+frontend/ (React + Vite + TS, PWA)  ──HTTP/WS──>  backend/main.py -> jarvis/web.py (FastAPI)
+                                                    ├── jarvis/scheduler.py   proactive nudges (runs inside the server)
+                                                    ├── jarvis/store.py       PostgreSQL (DATABASE_URL) or SQLite fallback
+                                                    ├── jarvis/timeparse.py   deterministic Roman-Urdu/English time math
+                                                    ├── jarvis/extract.py     LLM -> structured tasks (+ rule fallback)
+                                                    ├── jarvis/routine_audit.py  core vs overflow against weekly routine
+                                                    └── jarvis/key_pool.py    Groq pool (LLM + Whisper), offline fallback
+Phone: ntfy app subscribed to config.yaml `ntfy.topic` (pushes work even when the browser is closed)
+APK:   GitHub Actions `.github/workflows/build-apk.yml` wraps frontend/dist with Capacitor (mobile/)
+legacy/: old UIs and scripts kept for reference only. Not served, not maintained.
 ```
 
-## Key Design Rules
-1. The LLM only converts natural language to structured JSON. All date/time math is done by deterministic code in `jarvis/timeparse.py`.
-2. Handle Roman-Urdu time words in `timeparse.py`: `kal`, `aaj`, `parson`, `tarson`, `subah`, `dopahar`, `sehpahar`, `shaam`, `maghrib`, `isha`, `raat`, `baje`, `agle hafte`, `derh`, `dhai`.
-3. Every extracted or audited task goes through a confirmation step (`pending_confirmation` -> `confirmed`). Nothing is committed or executed without explicit user confirmation.
-4. No email auto-sending, no Home Assistant, no smart-home features, and never modify `c:\projects\temp for atarion solutions budget`.
+## Run (Windows, PowerShell)
+```powershell
+# backend
+cd c:\projects\jarvis\backend; .\venv\Scripts\activate; uvicorn main:app --reload --port 8000
+# frontend (dev)          -> http://localhost:3000
+cd c:\projects\jarvis\frontend; npm run dev
+# or build once and open  -> http://localhost:8000
+npm run build
+# tests
+cd c:\projects\jarvis; py -3.11 -m pytest -q
+```
 
-## Phases and Tasks
+## The daily loop (what the scheduler does)
+| Time (config.yaml `scheduler`) | Nudge | Source |
+|---|---|---|
+| 06:30 | Morning plan: today's routine blocks + confirmed tasks + pending reviews | weekly_routine, tasks |
+| block start − 10 min | "10 min mein: <block>" | weekly_routine |
+| task due − 10 min | Reminder for **confirmed** tasks only | tasks |
+| 14:00 | Check-in: blocks completed so far | routine_completions |
+| 22:30 | Nightly review: score + "aaj kya seekha / kal ka top kaam" | routine_completions, tasks |
+| Sunday 21:00 | Weekly review: routine completion % | routine_completions |
 
-### Phase 0: Environment & Native PostgreSQL Setup
-- [x] Python 3.11 environment and `requirements.txt` configured.
-- [x] Native PostgreSQL 16 database & tables provisioned via `py -3.11 setup_postgres.py` (`DATABASE_URL`).
-- [x] 46 Groq API keys wired via `jarvis/key_pool.py` from `c:\projects\halucination\Api_keys (1).xlsx` with automatic rate-limit rotation and offline fallback.
+Each nudge is sent once (de-duplicated in `scheduler_log`, safe across restarts), late nudges are dropped after a grace
+window. API: `GET /api/scheduler/today`, `GET /api/scheduler/log`, `POST /api/scheduler/test`.
+Disable with env `JARVIS_SCHEDULER=off` or `scheduler.enabled: false`.
 
-### Phase 1: Capture to Calendar (MVP)
-- [x] `jarvis/config.py`: load `config.yaml`, `DATABASE_URL`, and Groq key pool settings.
-- [x] `jarvis/watcher.py`: watch `inbox/` for audio files (`m4a`, `mp3`, `wav`, `ogg`).
-- [x] `jarvis/stt.py`: speech-to-text wrapper with mixed Urdu/English vocabulary prompt and fallback.
-- [x] `jarvis/extract.py`: structured task extraction with Pydantic validation and deterministic offline rule fallback.
-- [x] `jarvis/timeparse.py`: deterministic Urdu & English datetime parser (including midnight `"12 baje raat"`, `"agle hafte <weekday>"`, compound/fractional durations, and prayer PM hints).
-- [x] `jarvis/store.py`: Native PostgreSQL store (`DATABASE_URL`) with automatic local SQL-compatible test fallback, audit logs, and CalDAV sync helper.
-- [x] `jarvis/web.py`: Python FastAPI confirmation dashboard, REST API, `/api/voice/capture`, and `/api/mobile/install-info`.
-- [x] Comprehensive unit & integration tests in `tests/`.
+## Roadmap (do in order, tick as you go)
 
-### Phase 2: Conversation, Briefing & Strict Wake-Up Alarm
-- [x] CLI entrypoint `jarvis/main.py` (`run`, `briefing`, `process`, `status`, `test-parse`).
-- [x] Morning briefing summary spoken by TTS (`jarvis/briefing.py` + `jarvis/tts.py`).
-- [x] `ntfy` push notification integration.
-- [x] Strict Proof-of-Wake `"Anas, wake up!"` alarm state machine and verification endpoint (`/api/alarms/{id}/verify-wake`).
+### Milestone 1 — Core loop works every day  ← current
+- [x] Single UI (React `frontend/`); legacy UIs moved to `legacy/`.
+- [x] Backend serves the React build (`/`, `/sw.js`, manifest, workbox) with no route shadowing.
+- [x] `jarvis/scheduler.py` + tests: morning plan, block/task nudges, check-in, nightly + weekly review.
+- [x] Test suite green (57 passed).
+- [ ] Set up ntfy on phone (`ntfy.url: https://ntfy.sh`, private topic) and confirm `POST /api/scheduler/test` arrives.
+- [ ] Frontend: show today's nudges timeline (`/api/scheduler/today`) and a toast on the `nudge` WebSocket event.
+- [ ] Frontend: one-tap "done" for routine blocks so check-in/nightly numbers are real.
+- [ ] Fix browser voice capture (inbox has many 16–26 byte empty .webm recordings → recorder sends no audio).
+- [ ] Use it for 7 days; adjust times in `config.yaml`.
 
-### Phase 3: PC Control (Confirm-First)
-- [x] `jarvis/actions.py` whitelist: `open_app`, `open_folder`, `get_system_status`.
-- [x] Confirmation guardrail (`user_confirmed=True` mandatory before execution) + audit logging in `action_logs`.
-- [x] Test suite verifying unwhitelisted apps and unconfirmed calls are blocked.
+### Milestone 2 — Make reviews useful
+- [ ] Nightly review form in UI → `course_audit` (learning note + recall quiz next morning).
+- [ ] Streaks + weekly report page.
+- [ ] Morning plan suggests where pending tasks fit in free slots (`routine_audit`), still confirm-first.
 
-### Phase 4: JS Frontend, Mobile App (PWA + Capacitor APK) & Proactive Accountability Engines
-- [x] `jarvis/routine_audit.py`: Advisory Hard Routine Audit comparing daily tasks against Fixed Weekly Routine & True Free Hours (Core vs. Overflow split + accept structure or force-schedule all).
-- [x] `jarvis/course_audit.py`: Nightly task accountability checklist, `"What I Learned Today"` structured note organizer, and 2-question quick recall quiz from yesterday's lesson.
-- [x] `jarvis/business.py`: Business deliverable urgency scorer and Autonomous Small-Task Buddy (`draft`, `breakdown`, `sop`, `research`).
-- [x] JS Frontend & Offline-First PWA (`static/sw.js`, `static/app.js`, `static/manifest.json`, `templates/index.html`) with `IndexedDB` / `localStorage` caching (`GET /api/sync`), in-browser voice recording (`POST /api/voice/capture`), and 1-Click Mobile App Installer modal (`GET /api/mobile/install-info`).
-- [x] Standalone Capacitor JS Android APK project (`mobile/package.json`, `mobile/capacitor.config.json`, `mobile/www/index.html`, `mobile/www/mobile-bridge.js`, `mobile/build_apk.ps1`).
+### Milestone 3 — Cleanup
+- [ ] Split `web.py` (1.6k lines) into routers: tasks, routine, scheduler, voice, chat, business.
+- [ ] Remove duplicate route aliases (`/reminders`, `/api/reminders`, `/api/tasks`) once frontend uses one.
+- [ ] Split `store.py` by domain.
+
+### Frozen (exists, not extended until Milestone 1 is done)
+Business engine, small-task buddy, PC control actions, CalDAV, Piper TTS, Ollama profiles, APK features, themes.
+
+## Already built (history)
+Phases 0–4 of the old plan are done: PostgreSQL store with SQLite fallback, Groq key pool, Roman-Urdu time parser,
+confirm-first task flow, briefing/TTS, wake-up alarm, PC actions whitelist, routine/course/business audits, React PWA,
+Capacitor APK workflow. Old plan docs: `docs/archive/`.

@@ -17,35 +17,16 @@ Jarvis connects to your **Python FastAPI Backend + Native PostgreSQL 16 Server**
 
 ---
 
-## Option 2: Build the Native Android `.apk` (`.\build_apk.ps1`)
+## Option 2: Build the Native Android `.apk`
 
-This folder (`mobile/`) is a complete **Capacitor JS** mobile project (`com.anas.jarvis`) that packages the offline-first dashboard and `mobile-bridge.js` into a standalone Android `.apk`.
+The APK wraps the React build (`frontend/dist`, see `capacitor.config.json` `webDir`).
+Build it with the GitHub Actions workflow **Build JARVIS Android APK** (`.github/workflows/build-apk.yml`):
+run it from the Actions tab and download the `jarvis-android-apk` artifact.
 
-### Prerequisites
-- **Node.js 18+** (`npm` available in PATH)
-- **JDK 17+** and **Android SDK** (or Android Studio) for compiling the Gradle APK
-
-### 1-Command APK Build
-From PowerShell inside `c:\projects\jarvis\mobile\`:
-
+Locally (needs Node 20, JDK 17, Android SDK):
 ```powershell
-.\build_apk.ps1
+cd frontend; npm ci; npm run build
+cd ..\mobile; npm install; npx cap add android; npx cap sync android
+cd android; .\gradlew assembleDebug
 ```
-
-Or via npm scripts:
-```powershell
-npm install
-npm run sync
-npm run build:apk
-```
-
-### What `.\build_apk.ps1` Does
-1. Copies the latest `static/` assets into `mobile/www/` while preserving the mobile entry UI (`mobile/www/index.html` and `mobile/www/mobile-bridge.js`).
-2. Runs `npm install` to install `@capacitor/core`, `@capacitor/cli`, `@capacitor/android`, and `@capacitor/local-notifications`.
-3. Runs `npx cap sync android` to sync `www/` into the native Android container.
-4. Runs `.\android\gradlew.bat assembleDebug` to output **`mobile/app-debug.apk`** (and `mobile/android/app/build/outputs/apk/debug/app-debug.apk`).
-
-### Connecting the APK to Your Python + Native PostgreSQL Server
-1. Install `app-debug.apk` on your Android phone.
-2. At the top of the app, enter your **Python Backend Server URL** (e.g., `http://192.168.1.100:8000` on Wi-Fi LAN or your Cloud VPS URL) and tap **Save & Sync**.
-3. Whenever online, `mobile-bridge.js` automatically syncs `/api/sync` into local `IndexedDB` and `localStorage`. When offline, the dashboard, 5-second reminder watchdog, and 15-second repeating `"Anas, wake up!"` voice alarm loop continue operating seamlessly from local storage.
+The old `build_apk.ps1` (based on the legacy `static/` UI) is in `legacy/`.

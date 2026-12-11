@@ -1,5 +1,6 @@
 """End-to-end integration tests for Jarvis pipeline, security boundaries, and FastAPI routes."""
 
+import os
 import tempfile
 from pathlib import Path
 import pytest
@@ -93,10 +94,11 @@ def test_action_whitelist_guardrails(temp_store):
     assert res2["status"] == "error"
     assert "not in the whitelist" in res2["message"]
 
-    # 3. Path boundary restriction: outside folder must be rejected
-    res3 = mgr.execute_action("open_folder", {"path": "C:\\Windows\\System32"}, user_confirmed=True)
-    assert res3["status"] == "error"
-    assert "outside allowed directories" in res3["message"]
+    # 3. Path boundary restriction: outside folder must be rejected (Windows-only path)
+    if os.name == "nt":
+        res3 = mgr.execute_action("open_folder", {"path": "C:\\Windows\\System32"}, user_confirmed=True)
+        assert res3["status"] == "error"
+        assert "outside allowed directories" in res3["message"]
 
 
 def test_tts_safe_from_injection(tmp_path):

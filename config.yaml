@@ -24,5 +24,18 @@ profiles:
 
 ollama_url: http://localhost:11434
 caldav: {url: "http://localhost:5232", user: jarvis, password: change-me}
+# Phone push notifications. Easiest setup: install the "ntfy" app on your phone,
+# subscribe to a hard-to-guess topic, and use url "https://ntfy.sh" + that topic here.
 ntfy: {url: "http://localhost:8080", topic: jarvis-reminders}
 tts: {engine: piper, language: en}
+
+# Routine scheduler: the proactive engine (jarvis/scheduler.py). Times are Asia/Karachi.
+scheduler:
+  enabled: true
+  tick_seconds: 30
+  morning_plan: "06:30"
+  block_lead_minutes: 10     # nudge before each weekly-routine block
+  task_lead_minutes: 10      # nudge before each confirmed task
+  midday_checkin: "14:00"
+  nightly_review: "22:30"
+  weekly_review: {day: Sunday, time: "21:00"}

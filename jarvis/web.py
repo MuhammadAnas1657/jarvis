@@ -2,6 +2,7 @@
 
 from contextlib import asynccontextmanager
 from datetime import datetime
+import os
 import hashlib
 import re
 import socket
@@ -37,6 +38,7 @@ from jarvis.course_audit import (
 from jarvis.extract import TaskExtractor
 from jarvis.key_pool import groq_chat_completion, groq_transcribe
 from jarvis.routine_audit import audit_daily_routine
+from jarvis.scheduler import RoutineScheduler, SchedulerSettings
 from jarvis.store import ReminderStore
 from jarvis.stt import SpeechToText
 from jarvis.timeparse import DEFAULT_TIMEZONE, parse_relative_time
@@ -56,13 +58,20 @@ config = load_config()
 
 ws_manager = ConnectionManager()
 pg_bus = PostgresEventBus(
-    dsn=config.get_database_url() if getattr(store, "backend", "") == "postgresql" else None
+    dsn=config.get_database_url() if getattr(store, "backend", "") == "postgres" else None
+)
+
+routine_scheduler = RoutineScheduler(
+    store=store,
+    settings=SchedulerSettings.from_dict(config.scheduler),
+    ntfy_url=config.ntfy.url,
+    ntfy_topic=config.ntfy.topic,
+    publish=pg_bus.publish,
 )
 
 
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
-    import os
     if os.environ.get("JARVIS_SEED_ON_STARTUP", "true").lower() in ("1", "true", "yes"):
         try:
             from jarvis.main import seed_fixed_routine
@@ -71,9 +80,12 @@ async def lifespan(_app: FastAPI):
             pass
     pg_bus.subscribe(ws_manager.broadcast)
     await pg_bus.start()
+    if os.environ.get("JARVIS_SCHEDULER", "on").lower() not in ("0", "off", "false", "no"):
+        routine_scheduler.start()
     try:
         yield
     finally:
+        await routine_scheduler.stop()
         pg_bus.unsubscribe(ws_manager.broadcast)
         await pg_bus.stop()
 
@@ -86,12 +98,7 @@ app = FastAPI(
 
 PROJECT_ROOT = Path(__file__).resolve().parent.parent
 FRONTEND_DIST_DIR = PROJECT_ROOT / "frontend" / "dist"
-ROOT_TEMPLATES_DIR = PROJECT_ROOT / "templates"
-PACKAGE_TEMPLATES_DIR = Path(__file__).resolve().parent / "templates"
-STATIC_DIR = PROJECT_ROOT / "static"
-STATIC_DIR.mkdir(parents=True, exist_ok=True)
 
-app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
 if (FRONTEND_DIST_DIR / "assets").is_dir():
     app.mount("/assets", StaticFiles(directory=str(FRONTEND_DIST_DIR / "assets")), name="frontend_assets")
 
@@ -359,41 +366,19 @@ class ChatRequest(BaseModel):
 # =============================================================================
 
 
+_FRONTEND_NOT_BUILT = """<!doctype html><html><body style="font-family:sans-serif;padding:2rem">
+<h2>JARVIS backend is running</h2>
+<p>The React frontend has not been built yet. Run <code>cd frontend; npm install; npm run build</code>,
+or use <code>npm run dev</code> and open <a href="http://localhost:3000">http://localhost:3000</a>.</p>
+</body></html>"""
+
+
 @app.get("/", response_class=HTMLResponse)
 async def get_dashboard():
     dist_index = FRONTEND_DIST_DIR / "index.html"
     if dist_index.is_file():
         return HTMLResponse(content=dist_index.read_text(encoding="utf-8"))
-    html_file = ROOT_TEMPLATES_DIR / "index.html"
-    if not html_file.exists():
-        html_file = PACKAGE_TEMPLATES_DIR / "index.html"
-    if not html_file.exists():
-        raise HTTPException(status_code=404, detail="Frontend bundle not built")
-    return HTMLResponse(content=html_file.read_text(encoding="utf-8"))
-
-
-@app.get("/manifest.json")
-async def get_manifest():
-    manifest_path = STATIC_DIR / "manifest.json"
-    if not manifest_path.exists():
-        raise HTTPException(status_code=404, detail="manifest.json not found")
-    return FileResponse(path=str(manifest_path), media_type="application/manifest+json")
-
-
-@app.get("/sw.js")
-async def get_service_worker():
-    sw_path = STATIC_DIR / "sw.js"
-    if not sw_path.exists():
-        raise HTTPException(status_code=404, detail="sw.js not found")
-    return FileResponse(path=str(sw_path), media_type="application/javascript")
-
-
-@app.get("/icon.svg")
-async def get_app_icon():
-    icon_path = STATIC_DIR / "icon.svg"
-    if not icon_path.exists():
-        raise HTTPException(status_code=404, detail="icon.svg not found")
-    return FileResponse(path=str(icon_path), media_type="image/svg+xml")
+    return HTMLResponse(content=_FRONTEND_NOT_BUILT)
 
 
 # =============================================================================
@@ -439,7 +424,7 @@ async def get_mobile_install_info(request: Request):
         "apk_available": apk_path is not None,
         "apk_download_url": "/api/mobile/download-apk",
         "apk_project_path": "mobile/",
-        "apk_build_script": ".\\mobile\\build_apk.ps1",
+        "apk_build_script": ".github/workflows/build-apk.yml",
         "apk_project_ready": bool((mobile_dir / "package.json").exists() or mobile_dir.exists()),
         "qr_svg": qr_svg,
         "stack": "React + FastAPI + PostgreSQL",
@@ -453,7 +438,7 @@ async def download_mobile_apk():
     if not apk_path:
         raise HTTPException(
             status_code=404,
-            detail="Android APK not compiled yet. Run the GitHub Actions APK build or .\\mobile\\build_apk.ps1.",
+            detail="Android APK not compiled yet. Run the 'Build JARVIS Android APK' GitHub Actions workflow.",
         )
     return FileResponse(
         path=str(apk_path),
@@ -1611,3 +1596,48 @@ async def chat_endpoint(req: ChatRequest):
 
     now_iso = datetime.now(DEFAULT_TIMEZONE).isoformat()
     return {"reply": clean_reply, "action": action_dict, "timestamp": now_iso}
+
+
+# =============================================================================
+# Routine Scheduler (proactive nudges)
+# =============================================================================
+
+
+@app.get("/api/scheduler/today")
+async def scheduler_today():
+    now = datetime.now(DEFAULT_TIMEZONE)
+    planned = routine_scheduler.plan_for(now.date())
+    sent = routine_scheduler._sent_keys(now.date())
+    return {
+        "enabled": routine_scheduler.settings.enabled,
+        "now": now.isoformat(),
+        "nudges": [dict(n.to_dict(), sent=n.key in sent) for n in planned],
+    }
+
+
+@app.get("/api/scheduler/log")
+async def scheduler_log(limit: int = 30):
+    return {"log": routine_scheduler.recent_log(limit)}
+
+
+@app.post("/api/scheduler/test")
+async def scheduler_test():
+    """Send one test push so you can check ntfy reaches your phone."""
+    from jarvis.scheduler import Nudge
+    n = Nudge(key=f"test:{datetime.now(DEFAULT_TIMEZONE).isoformat()}", kind="test",
+              title="JARVIS test nudge", body="Agar ye phone par dikh raha hai to reminders kaam karenge.",
+              fire_at=datetime.now(DEFAULT_TIMEZONE))
+    import asyncio as _asyncio
+    delivered = await _asyncio.to_thread(routine_scheduler.sender, n)
+    await pg_bus.publish("nudge", "test", n.to_dict())
+    return {"delivered_to_ntfy": delivered, "ntfy": f"{config.ntfy.url.rstrip('/')}/{config.ntfy.topic}"}
+
+
+# Must stay LAST: catch-all for React build root files, so it never shadows API routes.
+@app.get("/{filename}", include_in_schema=False)
+async def get_frontend_root_file(filename: str):
+    """Serve root-level files from the React build (sw.js, manifest.webmanifest, icons, workbox)."""
+    candidate = (FRONTEND_DIST_DIR / filename).resolve()
+    if candidate.parent != FRONTEND_DIST_DIR.resolve() or not candidate.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(path=str(candidate))

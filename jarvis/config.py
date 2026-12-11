@@ -98,6 +98,8 @@ class JarvisConfig(BaseModel):
     caldav: CalDAVConfig = Field(default_factory=CalDAVConfig)
     ntfy: NtfyConfig = Field(default_factory=NtfyConfig)
     tts: TTSConfig = Field(default_factory=TTSConfig)
+    # Routine scheduler settings (see jarvis/scheduler.py SchedulerSettings)
+    scheduler: Dict[str, Any] = Field(default_factory=dict)
 
     def get_active_profile(self) -> ProfileConfig:
         if self.profile in self.profiles:

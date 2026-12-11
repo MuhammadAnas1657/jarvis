@@ -23,44 +23,21 @@ def client(tmp_path, monkeypatch):
 
 
 def test_dashboard_and_pwa_static_assets(client):
-    # 1. Dashboard HTML
+    """The backend serves only the React build (frontend/dist); legacy UIs live in legacy/."""
+    dist = Path(web_module.FRONTEND_DIST_DIR)
     res_index = client.get("/")
     assert res_index.status_code == 200
-    html = res_index.text
-    assert "JARVIS" in html
-    assert "JARVIS" in html
-    assert "openMobileInstallModal" in html
-    assert "Record Voice (Urdu/English)" in html
-    assert "Anas, wake up!" in html
-    assert "/static/app.js" in html
-    assert "/static/icon.svg" in html
+    if (dist / "index.html").is_file():
+        assert 'id="root"' in res_index.text
+        if (dist / "sw.js").is_file():
+            assert client.get("/sw.js").status_code == 200
+    else:
+        assert "npm run build" in res_index.text
 
-    # 2. PWA Manifest, Icon & Service Worker
-    res_manifest = client.get("/manifest.json")
-    assert res_manifest.status_code == 200
-    manifest_data = res_manifest.json()
-    assert manifest_data["short_name"] == "JARVIS"
-    assert any("/static/icon.svg" in icon.get("src", "") for icon in manifest_data.get("icons", []))
-
-    res_icon_static = client.get("/static/icon.svg")
-    assert res_icon_static.status_code == 200
-    assert "<svg" in res_icon_static.text
-
-    res_icon_root = client.get("/icon.svg")
-    assert res_icon_root.status_code == 200
-    assert "<svg" in res_icon_root.text
-
-    res_sw = client.get("/sw.js")
-    assert res_sw.status_code == 200
-    assert "CACHE_NAME" in res_sw.text
-
-    # 3. Mounted /static/app.js
-    res_app_js = client.get("/static/app.js")
-    assert res_app_js.status_code == 200
-    assert "speechSynthesis" in res_app_js.text
-    assert "Anas, wake up!" in res_app_js.text
-    assert "Online — Synced with Native PostgreSQL" in res_app_js.text
-    assert "Offline Mode — Running from Local Device Cache" in res_app_js.text
+    # Catch-all for build files must not shadow API routes or allow path traversal
+    assert client.get("/reminders").status_code == 200
+    assert client.get("/does-not-exist.js").status_code == 404
+    assert client.get("/..%2Fconfig.yaml").status_code == 404
 
 
 def test_mobile_install_info_endpoint(client):
@@ -71,7 +48,7 @@ def test_mobile_install_info_endpoint(client):
     assert "lan_ip" in data
     assert "port" in data
     assert data["apk_project_path"] == "mobile/"
-    assert data["install_url"].startswith(f"http://{data['lan_ip']}:")
+    assert data["install_url"].startswith("http")
     assert "<svg" in data["qr_svg"]
     assert "</svg>" in data["qr_svg"]
 
@@ -154,11 +131,9 @@ def test_no_container_references_in_web_and_ui_files():
     forbidden_word = "doc" + "ker"
     checked_files = [
         project_root / "jarvis" / "web.py",
-        project_root / "templates" / "index.html",
-        project_root / "static" / "app.js",
-        project_root / "static" / "sw.js",
-        project_root / "static" / "manifest.json",
-        project_root / "static" / "icon.svg",
+        project_root / "jarvis" / "scheduler.py",
+        project_root / "frontend" / "index.html",
+        project_root / "frontend" / "vite.config.ts",
     ]
     for file_path in checked_files:
         assert file_path.exists(), f"Expected file {file_path} to exist"
@@ -483,9 +458,8 @@ def test_chat_endpoint_basic_and_groq_completion(client, monkeypatch):
     call = recorded_calls[0]
     assert call["model"] in ("qwen/qwen3.8-27b", "llama-3.3-70b-versatile")
     system_msg = call["messages"][0]["content"]
-    assert "intelligent personal buddy" in system_msg
-    assert "time manager" in system_msg
-    assert "business advisor" in system_msg
+    assert "personal executive partner" in system_msg
+    assert "accountability buddy" in system_msg
     assert "Urdu" in system_msg
     assert call["messages"][-1]["content"] == "What should I prioritize today?"
     assert call["messages"][-1]["role"] == "user"

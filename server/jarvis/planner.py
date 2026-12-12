@@ -31,7 +31,15 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "learning_minutes": 45,
     "learning_time": "21:00",
     "learning_days": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+    "task_preview_time": "20:00",   # "tomorrow you planned ..." reminder, the evening before
+    "chase_time": "09:00",          # daily reminder for work that slipped, until it is ticked
+    "backlog_time": "20:30",        # daily reminder about saved-but-not-scheduled work
+    "backlog_nudge": True,
 }
+
+# Where work can be done. A task fits a block when the places match, or the task can be done anywhere.
+PLACES = ["anywhere", "home", "office"]
+PLACE_LABEL = {"home": "at home", "office": "at the office", "anywhere": "anywhere"}
 
 THEMES = ["sage", "jarvis", "ultron", "cyber", "techy", "daylight"]
 
@@ -99,6 +107,47 @@ def _mins(m: int) -> str:
     return f"{m} min" if not h else (f"{h} h" if not r else f"{h} h {r} min")
 
 
+def fits_place(task_place: str, block_place: str) -> bool:
+    tp, bp = (task_place or "anywhere"), (block_place or "anywhere")
+    return bp != "anywhere" and tp in (bp, "anywhere")
+
+
+def tasks_for_block(tasks: List[Dict[str, Any]], block: Dict[str, Any], limit: int = 4) -> List[Dict[str, Any]]:
+    """Loose tasks (no fixed time) that can be done during this block: same place first, then
+    anywhere-tasks; nearest deadline and high priority come first."""
+    fit = [t for t in tasks if not t.get("due") and t.get("status", "planned") == "planned"
+           and fits_place(t.get("place"), block.get("place"))]
+    fit.sort(key=lambda t: ((t.get("place") or "anywhere") == "anywhere",
+                            t.get("deadline") or "9999", t.get("priority") != "high",
+                            t.get("created_at") or ""))
+    return fit[:limit]
+
+
+def overdue_tasks(tasks: List[Dict[str, Any]], day: date) -> List[Dict[str, Any]]:
+    """Planned work whose day has passed. Jarvis keeps reminding until it is ticked."""
+    out = []
+    for t in tasks:
+        if t.get("status", "planned") != "planned":
+            continue
+        due = parse_dt(t.get("due"))
+        if due and due.date() < day:
+            out.append(t)
+    return sorted(out, key=lambda t: (t.get("deadline") or "9999", parse_dt(t["due"])))
+
+
+def deadline_note(task: Dict[str, Any], day: Optional[date] = None) -> str:
+    dl = parse_dt(task.get("deadline"))
+    if not dl:
+        return ""
+    left = (dl.date() - (day or dl.date())).days if day else None
+    when = dl.strftime("%a %d %b")
+    if left is None:
+        return f"deadline {when}"
+    if left < 0:
+        return f"deadline was {when}"
+    return f"deadline {when}" + (" — today" if left == 0 else f" — {left} day{'s' if left > 1 else ''} left")
+
+
 def tasks_for_day(tasks: List[Dict[str, Any]], day: date) -> List[Dict[str, Any]]:
     out = []
     for t in tasks:
@@ -133,7 +182,7 @@ def free_slots(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, A
 def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any]],
              done_block_ids: Optional[set] = None, settings: Optional[Dict[str, Any]] = None,
              owner: str = "Anas", week_stats: Optional[Dict[str, Any]] = None,
-             learning_step: Optional[str] = None) -> List[Nudge]:
+             learning_step: Optional[str] = None, backlog: int = 0) -> List[Nudge]:
     s = merged_settings(settings)
     if not s.get("nudges_enabled", True):
         return []
@@ -155,18 +204,48 @@ def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any
 
     lead_b = int(s["block_lead_minutes"])
     for b in blocks:
+        body_b = f"{fmt12(b['start'])}–{fmt12(b.get('end') or b['start'])}. Get ready."
+        here = tasks_for_block(tasks, b, limit=3)
+        if here:  # what can actually be done in this block, by place
+            body_b += " In this block: " + ", ".join(t.get("title", "") for t in here) + "."
         nudges.append(Nudge(
             f"block:{ds}:{b.get('id')}", "block_start", f"In {lead_b} min: {b.get('title', '')}",
-            f"{fmt12(b['start'])}–{fmt12(b.get('end') or b['start'])}. Get ready.",
-            at_time(day, b["start"]) - timedelta(minutes=lead_b), {"block_id": b.get("id")}))
+            body_b, at_time(day, b["start"]) - timedelta(minutes=lead_b), {"block_id": b.get("id")}))
 
     lead_t = int(s["task_lead_minutes"])
     for t in day_tasks:
         due = parse_dt(t["due"])
+        note = deadline_note(t, day)
+        body_t = f"At {fmt12(due)}, about {_mins(int(t.get('duration_minutes') or 30))}"
+        if note:
+            body_t += f" ({note})"
         nudges.append(Nudge(
             f"task:{t.get('id')}:{due.isoformat()}", "task_due", t.get("title", "Task"),
-            f"At {fmt12(due)}, about {_mins(int(t.get('duration_minutes') or 30))}" + (f". {t['notes']}" if t.get("notes") else ""),
+            body_t + (f". {t['notes']}" if t.get("notes") else ""),
             due - timedelta(minutes=lead_t), {"task_id": t.get("id")}))
+
+    # The evening before: what is planned for tomorrow (so a deadline never arrives as a surprise).
+    tomorrow = day + timedelta(days=1)
+    ahead = tasks_for_day(tasks, tomorrow)
+    if ahead:
+        head = ahead[0]
+        extra = f" (+{len(ahead) - 1} more)" if len(ahead) > 1 else ""
+        note = deadline_note(head, tomorrow)
+        nudges.append(Nudge(
+            f"preview:{ds}", "task_preview", f"Tomorrow: {head.get('title', '')}{extra}",
+            f"{fmt12(parse_dt(head['due']))}" + (f", {note}" if note else "") + ". Still good for tomorrow?",
+            at_time(day, s["task_preview_time"]), {"task_id": head.get("id")}))
+
+    # Work that slipped: a reminder every day until it is ticked.
+    for t in overdue_tasks(tasks, day)[:5]:
+        due = parse_dt(t["due"])
+        late = (day - due.date()).days
+        note = deadline_note(t, day)
+        nudges.append(Nudge(
+            f"chase:{t.get('id')}:{ds}", "task_chase", f"Still pending: {t.get('title', '')}",
+            f"Planned for {due.strftime('%a %d %b')}, {late} day{'s' if late > 1 else ''} ago"
+            + (f". {note.capitalize()}" if note else "") + ". Do it today or move it.",
+            at_time(day, s["chase_time"]), {"task_id": t.get("id")}))
 
     checkin = at_time(day, s["midday_checkin"])
     started = [b for b in blocks if at_time(day, b["start"]) <= checkin]
@@ -177,6 +256,12 @@ def plan_day(day: date, routine: List[Dict[str, Any]], tasks: List[Dict[str, Any
     if learning_step and weekday in (s.get("learning_days") or WEEKDAYS):
         nudges.append(Nudge(f"learn:{ds}", "learning", f"Learning time ({int(s['learning_minutes'])} min)",
                             f"Today's step: {learning_step}", at_time(day, s["learning_time"])))
+
+    if backlog and s.get("backlog_nudge", True):
+        nudges.append(Nudge(f"backlog:{ds}", "backlog",
+                            f"{backlog} thing{'s' if backlog > 1 else ''} saved, not scheduled",
+                            "Projects and topics you wanted to start. Pick one and give it a day.",
+                            at_time(day, s["backlog_time"])))
 
     nudges.append(Nudge(f"night:{ds}", "nightly_review", "Nightly audit (2 min)",
                         "What got done, what slipped, what moves to tomorrow? Tap to audit your day.",

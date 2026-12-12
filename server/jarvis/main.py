@@ -7,7 +7,7 @@ Every route except /api/health and /api/auth/{signup,login} needs
 from __future__ import annotations
 
 from datetime import date, datetime, timedelta
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Union
 
 from fastapi import Depends, FastAPI, File, Header, HTTPException, Query, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
@@ -17,7 +17,8 @@ from pydantic import BaseModel, Field
 from jarvis import agent, audit, auth, learning, llm, repo, tools
 from jarvis.config import get_settings
 from jarvis.context import CurrentUser, set_user, user
-from jarvis.planner import THEMES, WEEKDAYS, blocks_for_day, free_slots, plan_day, tasks_for_day
+from jarvis.planner import (PLACES, THEMES, WEEKDAYS, blocks_for_day, free_slots, plan_day, tasks_for_block,
+                            tasks_for_day)
 
 app = FastAPI(title="Jarvis API", version="3.0.0", docs_url="/api/docs", openapi_url="/api/openapi.json")
 app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
@@ -85,6 +86,7 @@ class OnbBlock(BaseModel):
     start: str
     end: str
     category: str = "personal"
+    place: str = "anywhere"
 
 
 class OnboardingIn(BaseModel):
@@ -107,20 +109,27 @@ class AgentIn(BaseModel):
 
 class TaskIn(BaseModel):
     title: str = Field(min_length=1, max_length=200)
-    when: Optional[str] = None
+    when: Optional[str] = None       # the day/time to DO it
+    deadline: Optional[str] = None   # when it must be finished (can be later)
     duration_minutes: int = Field(default=30, ge=5, le=720)
     priority: str = "normal"
+    place: str = "anywhere"
+    card_id: Optional[str] = None
     notes: str = ""
 
 
 class TaskPatch(BaseModel):
     title: Optional[str] = None
     when: Optional[str] = None
-    anytime: bool = False  # true clears the time (an "anytime" task)
+    anytime: bool = False            # true clears the time (an "anytime" task)
+    deadline: Optional[str] = None
+    no_deadline: bool = False
     duration_minutes: Optional[int] = Field(default=None, ge=5, le=720)
     status: Optional[str] = None
     notes: Optional[str] = None
     priority: Optional[str] = None
+    place: Optional[str] = None
+    card_id: Optional[str] = None
 
 
 class BlockIn(BaseModel):
@@ -129,6 +138,7 @@ class BlockIn(BaseModel):
     start: str
     end: str
     category: str = "personal"
+    place: str = "anywhere"
 
 
 class BlockPatch(BaseModel):
@@ -137,6 +147,7 @@ class BlockPatch(BaseModel):
     start: Optional[str] = None
     end: Optional[str] = None
     category: Optional[str] = None
+    place: Optional[str] = None
 
 
 class DoneIn(BaseModel):
@@ -171,11 +182,27 @@ class AuditIn(BaseModel):
     mood: Optional[int] = None
 
 
+class CardPlan(BaseModel):
+    minutes_per_day: Optional[int] = Field(default=None, ge=15, le=600)
+    days: Optional[List[str]] = None
+
+
+class CardStepIn(BaseModel):
+    title: str = Field(min_length=1, max_length=160)
+    minutes: Optional[int] = Field(default=None, ge=5, le=600)
+    mine: bool = True
+
+
 class CardIn(BaseModel):
     title: str = Field(min_length=1, max_length=120)
     notes: str = Field(default="", max_length=2000)
     level: str = "beginner"
-    steps: List[str] = []
+    steps: List[Union[str, CardStepIn]] = []   # the user's own sub-topics, or an accepted suggestion
+    kind: str = "learning"           # "learning" or "project"
+    scheduled: bool = True           # False = saved for later (backlog)
+    deadline: Optional[str] = None
+    place: str = "anywhere"
+    plan: Optional[CardPlan] = None
     auto_roadmap: bool = True
 
 
@@ -184,15 +211,36 @@ class CardPatch(BaseModel):
     notes: Optional[str] = None
     level: Optional[str] = None
     status: Optional[str] = None
+    kind: Optional[str] = None
+    scheduled: Optional[bool] = None
+    deadline: Optional[str] = None
+    place: Optional[str] = None
+    plan: Optional[CardPlan] = None
+
+
+class SuggestIn(BaseModel):
+    title: str = Field(min_length=1, max_length=120)
+    kind: str = "learning"
+    level: str = "beginner"
+    notes: str = Field(default="", max_length=2000)
+    steps: List[str] = []
+
+
+class ScheduleIn(BaseModel):
+    start: Optional[str] = None
 
 
 class StepIn(BaseModel):
     title: str = Field(min_length=1, max_length=160)
+    minutes: Optional[int] = Field(default=None, ge=5, le=600)
+    day: Optional[str] = None
 
 
 class StepPatch(BaseModel):
     done: Optional[bool] = None
     title: Optional[str] = None
+    minutes: Optional[int] = Field(default=None, ge=5, le=600)
+    day: Optional[str] = None
 
 
 class ReorderIn(BaseModel):
@@ -240,7 +288,7 @@ def app_info():
     """Version info for the update banner: the latest Android build and the deployed web version."""
     import os
     s = get_settings()
-    return {"apk_url": s.apk_url, "themes": THEMES, "android": latest_release(),
+    return {"apk_url": s.apk_url, "themes": THEMES, "places": PLACES, "android": latest_release(),
             "web_version": (os.environ.get("VERCEL_GIT_COMMIT_SHA") or "")[:7] or None}
 
 
@@ -293,14 +341,14 @@ def onboarding(body: OnboardingIn):
         repo._hhmm(body.wake_time), repo._hhmm(body.sleep_time), repo._hhmm(body.learning_time)
         for b in body.blocks:
             for d in b.days:
-                repo.add_block(d, b.title, b.start, b.end, b.category)
+                repo.add_block(d, b.title, b.start, b.end, b.category, b.place)
     except ValueError as exc:
         _bad(exc)
     wake = repo._hhmm(body.wake_time)
     sleep = repo._hhmm(body.sleep_time)
     sh, sm = map(int, sleep.split(":"))
     review = f"{(sh * 60 + sm - 30) // 60 % 24:02d}:{(sh * 60 + sm - 30) % 60:02d}"
-    repo.update_settings({"theme": body.theme if body.theme in THEMES else "sage", "wake_time": wake,
+    repo.update_settings({"theme": body.theme if body.theme in THEMES else "jarvis", "wake_time": wake,
                           "sleep_time": sleep, "morning_plan": wake, "nightly_review": review,
                           "learning_minutes": max(10, min(int(body.learning_minutes), 240)),
                           "learning_time": repo._hhmm(body.learning_time)})
@@ -343,10 +391,16 @@ def _day(d: date) -> Dict[str, Any]:
     # Finished tasks stay on their day (ticked) so they can be unticked until the day is over.
     on_day = tasks_for_day(planned + [dict(t, status="planned") for t in done], d)
     done_set = {t["id"] for t in done}
+    loose = [t for t in planned if not t.get("due")]
     return {
         "date": d.isoformat(),
         "weekday": WEEKDAYS[d.weekday()],
-        "blocks": [dict(b, done=b["id"] in done_ids) for b in blocks_for_day(routine, d)],
+        # `here` = loose tasks that can actually be done in that block (office work in the office…)
+        "blocks": [dict(b, done=b["id"] in done_ids,
+                        here=[{"id": t["id"], "title": t["title"], "place": t.get("place", "anywhere"),
+                               "deadline": t.get("deadline"), "duration_minutes": t.get("duration_minutes", 30)}
+                              for t in tasks_for_block(loose, b)])
+                   for b in blocks_for_day(routine, d)],
         "tasks": [dict(t, status="done" if t["id"] in done_set else "planned") for t in on_day],
         "done_tasks": done,
         "free_slots": free_slots(d, routine, planned + done, wake=s["wake_time"], sleep=s["sleep_time"]),
@@ -369,7 +423,11 @@ def today(date_: Optional[str] = Query(default=None, alias="date")):
         out["inbox"] += [t for t in repo.list_tasks(status="done")
                          if not t.get("due") and (t.get("done_at") or "")[:10] == today_iso]
     out["overdue"] = repo.list_tasks(status="planned", end=now - timedelta(minutes=5))
-    nxt = learning.next_step()
+    out["work"] = learning.steps_for_day(d)
+    out["work_overdue"] = learning.overdue_steps(d) if d == now.date() else []
+    out["backlog"] = [{"id": c["id"], "title": c["title"], "kind": c["kind"], "notes": c["notes"][:160],
+                       "steps": c["progress"]["total"]} for c in learning.backlog()]
+    nxt = learning.next_step(d)
     out["learning"] = {"card": nxt[0]["title"], "card_id": nxt[0]["id"], "step": nxt[1]["title"],
                        "step_id": nxt[1]["id"]} if nxt else None
     out["learning_done"] = learning.steps_done_on(d) if d == now.date() else []
@@ -386,12 +444,13 @@ def plan(days: int = 7):
     routine, tasks = repo.list_routine(), repo.list_tasks(status="planned")
     nxt = learning.next_step()
     step = nxt[1]["title"] if nxt else None
+    backlog = len(learning.backlog())
     out: List[Dict[str, Any]] = []
     for i in range(days):
         d = now.date() + timedelta(days=i)
         ws = repo.week_stats(d) if WEEKDAYS[d.weekday()].lower() == str(profile["settings"]["weekly_review_day"]).lower() else None
         for n in plan_day(d, routine, tasks, settings=profile["settings"], owner=profile.get("name") or "",
-                          week_stats=ws, learning_step=step):
+                          week_stats=ws, learning_step=step, backlog=backlog):
             if n.at > now:
                 out.append(n.to_dict())
     return {"generated_at": now.isoformat(), "days": days, "nudges": out}
@@ -473,9 +532,11 @@ def get_tasks(status: Optional[str] = None):
 def create_task(body: TaskIn):
     try:
         due = tools.resolve_datetime(body.when)[0] if body.when else None
+        dl = tools.resolve_datetime(body.deadline)[0] if body.deadline else None
     except ValueError as exc:
         _bad(exc)
-    return repo.add_task(body.title, due, body.duration_minutes, body.priority, body.notes)
+    return repo.add_task(body.title, due, body.duration_minutes, body.priority, body.notes,
+                         deadline=dl, place=body.place, card_id=body.card_id or "")
 
 
 @app.patch("/api/tasks/{task_id}", dependencies=Auth)
@@ -484,12 +545,16 @@ def patch_task(task_id: str, body: TaskPatch):
         raise HTTPException(404, "Task not found")
     try:
         due = tools.resolve_datetime(body.when)[0] if body.when else None
+        dl = tools.resolve_datetime(body.deadline)[0] if body.deadline else None
     except ValueError as exc:
         _bad(exc)
     if body.anytime:
         due = ""
-    return repo.update_task(task_id, title=body.title, due=due, status=body.status, notes=body.notes,
-                            priority=body.priority, duration_minutes=body.duration_minutes)
+    if body.no_deadline:
+        dl = ""
+    return repo.update_task(task_id, title=body.title, due=due, deadline=dl, status=body.status, notes=body.notes,
+                            priority=body.priority, duration_minutes=body.duration_minutes, place=body.place,
+                            card_id=body.card_id)
 
 
 @app.delete("/api/tasks/{task_id}", dependencies=Auth)
@@ -506,7 +571,7 @@ def routine():
 @app.post("/api/routine", dependencies=Auth)
 def create_block(body: BlockIn):
     try:
-        return repo.add_block(body.day, body.title, body.start, body.end, body.category)
+        return repo.add_block(body.day, body.title, body.start, body.end, body.category, body.place)
     except ValueError as exc:
         _bad(exc)
 
@@ -559,28 +624,55 @@ def audits(limit: int = 14):
 
 # ------------------------------------------------------------------ learning
 @app.get("/api/learning", dependencies=Auth)
-def learning_list():
+def learning_list(kind: Optional[str] = None):
     nxt = learning.next_step()
-    return {"cards": learning.list_cards(), "week": learning.week_progress(),
+    return {"cards": learning.list_cards(kind), "week": learning.week_progress(),
+            "backlog": [c["id"] for c in learning.backlog()],
             "next": {"card_id": nxt[0]["id"], "step_id": nxt[1]["id"]} if nxt else None}
+
+
+@app.post("/api/learning/suggest", dependencies=Auth)
+def learning_suggest(body: SuggestIn):
+    """Preview the steps Jarvis would suggest for a topic, before the card is created."""
+    return learning.suggest_steps(body.title, body.kind, body.level, body.notes, body.steps)
 
 
 @app.post("/api/learning", dependencies=Auth)
 def learning_add(body: CardIn):
     try:
-        card = learning.add_card(body.title, body.notes, body.level, body.steps)
+        steps = [st if isinstance(st, str) else st.model_dump() for st in body.steps]
+        card = learning.add_card(body.title, body.notes, body.level, steps, kind=body.kind,
+                                 scheduled=body.scheduled, deadline=body.deadline, place=body.place,
+                                 plan=body.plan.model_dump() if body.plan else None)
     except ValueError as exc:
         _bad(exc)
-    by = None
-    if body.auto_roadmap and not card["steps"]:
-        r = learning.generate_roadmap(card["id"])
-        card, by = r["card"], r["by"]
-    return {"card": card, "roadmap_by": by}
+    out: Dict[str, Any] = {"card": card, "roadmap_by": None}
+    if body.auto_roadmap:
+        # Always suggest: the user's own sub-topics are kept, the missing ones are added.
+        r = learning.generate_roadmap(card["id"], replace=True)
+        out.update({"card": r["card"], "roadmap_by": r["by"], "note": r.get("note"), "schedule": r.get("schedule")})
+    elif body.scheduled and card["steps"]:
+        out["schedule"] = learning.schedule_steps(card["id"])
+        out["card"] = out["schedule"]["card"]
+    return out
+
+
+@app.post("/api/learning/{card_id}/schedule", dependencies=Auth)
+def learning_schedule(card_id: str, body: ScheduleIn):
+    """Put this card's remaining steps on real days (from today, or from a day you pick)."""
+    try:
+        start = date.fromisoformat(body.start) if body.start else None
+        return learning.schedule_steps(card_id, start)
+    except ValueError as exc:
+        raise HTTPException(404, str(exc))
 
 
 @app.patch("/api/learning/{card_id}", dependencies=Auth)
 def learning_patch(card_id: str, body: CardPatch):
-    c = learning.update_card(card_id, **body.model_dump())
+    changes = body.model_dump()
+    if body.plan:
+        changes["plan"] = body.plan.model_dump()
+    c = learning.update_card(card_id, **changes)
     if not c:
         raise HTTPException(404, "Card not found")
     return c
@@ -612,7 +704,7 @@ def learning_roadmap(card_id: str, replace: bool = False):
 @app.post("/api/learning/{card_id}/steps", dependencies=Auth)
 def learning_add_step(card_id: str, body: StepIn):
     try:
-        c = learning.add_step(card_id, body.title)
+        c = learning.add_step(card_id, body.title, body.minutes, body.day)
     except ValueError as exc:
         _bad(exc)
     if not c:
@@ -622,7 +714,7 @@ def learning_add_step(card_id: str, body: StepIn):
 
 @app.patch("/api/learning/{card_id}/steps/{step_id}", dependencies=Auth)
 def learning_set_step(card_id: str, step_id: str, body: StepPatch):
-    c = learning.set_step(card_id, step_id, body.done, body.title)
+    c = learning.set_step(card_id, step_id, body.done, body.title, body.minutes, body.day)
     if not c:
         raise HTTPException(404, "Card not found")
     return c

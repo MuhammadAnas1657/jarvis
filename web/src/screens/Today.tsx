@@ -4,7 +4,7 @@ import { Proposals } from '../ui/Proposals';
 import { TaskSheet } from '../ui/TaskSheet';
 import { IconCheck, IconLeft, IconMoon, IconPlus, IconRight } from '../ui/icons';
 import { useToast } from '../ui/toast';
-import { addDays, ampm, duration, fmt, greeting, isoHHMM, longDate, nowPK, skyAt, toMin } from '../time';
+import { addDays, ampm, dayLabel, deadlineLabel, duration, fmt, greeting, isoHHMM, longDate, nowPK, skyAt, toMin } from '../time';
 
 type Row =
   | { kind: 'block'; start: string; end: string; block: Block }
@@ -73,6 +73,12 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
     try { await api.setStep(card_id, step_id, done); if (done) toast('Step done. Nice work!'); onChanged(); }
     catch (e) { toast((e as Error).message); }
   };
+  const stepCheck = (w: { card_id: string; step_id: string; step: string; done?: boolean }) => (
+    <button className={`check ${w.done ? 'on' : ''}`} aria-pressed={!!w.done}
+      aria-label={`${w.step}: ${w.done ? 'done, tap to undo' : 'mark done'}`}
+      onClick={() => toggleStep(w.card_id, w.step_id, !w.done)}><IconCheck /></button>
+  );
+  const deadlineTag = (iso: string | null) => (iso ? <span className="dl-tag">{deadlineLabel(iso, now.date)}</span> : null);
   const taskCheck = (t: Task) => (
     <button className={`check ${t.status === 'done' ? 'on' : ''}`} aria-pressed={t.status === 'done'}
       aria-label={`${t.title}: ${t.status === 'done' ? 'done, tap to undo' : 'mark done'}`} onClick={() => toggleTask(t)}><IconCheck /></button>
@@ -117,28 +123,47 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
         </div>
       )}
 
-      {isToday && day && [...(day.learning_done ?? []), ...(day.learning ? [day.learning] : [])].map((l, i, all) => {
-        const done = i < all.length - (day.learning ? 1 : 0);
-        return (
-          <div className={`today-learn ${done ? 'done' : ''}`} key={l.step_id}>
-            <div className="grow">
-              <div className="muted" style={{ fontSize: 14 }}>{done ? 'Learned today' : 'Learn today'}: {l.card}</div>
-              <button className="linkbtn learn-step" onClick={onOpenLearning}>{l.step}</button>
-            </div>
-            <button className={`check ${done ? 'on' : ''}`} aria-pressed={done} aria-label={`${l.step}: ${done ? 'done, tap to undo' : 'mark done'}`}
-              onClick={() => toggleStep(l.card_id, l.step_id, !done)}><IconCheck /></button>
-          </div>
-        );
-      })}
-
-      {isToday && day && day.overdue.length > 0 && (
+      {day && (day.work ?? []).length > 0 && (
         <>
-          <h2 className="h-section">Overdue</h2>
+          <h2 className="h-section">Today's steps</h2>
+          {day.work.map((w) => (
+            <div className={`today-learn ${w.done ? 'done' : ''}`} key={w.step_id}>
+              <div className="grow">
+                <div className="muted" style={{ fontSize: 14 }}>
+                  <span className={`kind-tag ${w.kind}`}>{w.kind === 'project' ? 'Project' : 'Learning'}</span>
+                  {w.card} · {duration(w.minutes)}
+                </div>
+                <button className="linkbtn learn-step" onClick={onOpenLearning}>{w.step}</button>
+              </div>
+              {stepCheck(w)}
+            </div>
+          ))}
+        </>
+      )}
+
+      {isToday && day && (day.overdue.length > 0 || (day.work_overdue ?? []).length > 0) && (
+        <>
+          <h2 className="h-section">Still pending</h2>
           <ul className="list">
             {day.overdue.map((t) => (
               <li key={t.id}>
-                <div className="grow tap" role="button" tabIndex={0} onClick={() => setEditing({ task: t })}><div className="blk-title">{t.title}</div><div className="blk-meta alert-line">{t.due && `${longDate(t.due.slice(0, 10))}, ${fmt(isoHHMM(t.due))} ${ampm(isoHHMM(t.due))}`}</div></div>
+                <div className="grow tap" role="button" tabIndex={0} onClick={() => setEditing({ task: t })}>
+                  <div className="blk-title">{t.title}</div>
+                  <div className="blk-meta alert-line">
+                    {t.due && `Planned ${dayLabel(t.due, now.date)}, ${fmt(isoHHMM(t.due))} ${ampm(isoHHMM(t.due))}`}
+                    {deadlineTag(t.deadline)}
+                  </div>
+                </div>
                 {taskCheck(t)}
+              </li>
+            ))}
+            {(day.work_overdue ?? []).map((w) => (
+              <li key={w.step_id}>
+                <div className="grow tap" role="button" tabIndex={0} onClick={onOpenLearning}>
+                  <div className="blk-title">{w.step}</div>
+                  <div className="blk-meta alert-line">{w.card} · planned {dayLabel(w.day, now.date)}</div>
+                </div>
+                {stepCheck({ ...w, done: false })}
               </li>
             ))}
           </ul>
@@ -168,6 +193,16 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
                       <div className="body">
                         <p className="blk-title">{r.block.title}</p>
                         <div className="blk-meta">{fmt(r.block.start)}–{fmt(r.block.end)} {ampm(r.block.end)} · {duration(toMin(r.block.end) - toMin(r.block.start))}</div>
+                        {(r.block.here ?? []).length > 0 && (
+                          <ul className="here-list" aria-label={`Do during ${r.block.title}`}>
+                            {r.block.here!.map((h) => (
+                              <li key={h.id}>
+                                <button className="linkbtn" onClick={(e) => { e.stopPropagation(); const t = day.inbox.find((x) => x.id === h.id); if (t) setEditing({ task: t }); }}>{h.title}</button>
+                                <span className="step-meta">{duration(h.duration_minutes)}</span>{deadlineTag(h.deadline)}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
                       </div>
                       <button className={`check ${r.block.done ? 'on' : ''}`} aria-pressed={!!r.block.done}
                         aria-label={`${r.block.title}: ${r.block.done ? 'done' : 'mark done'}`} onClick={() => toggleBlock(r.block)}><IconCheck /></button>
@@ -178,7 +213,11 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
                       <div className="body tap" role="button" tabIndex={0} aria-label={`Edit ${r.task.title}`} onClick={() => setEditing({ task: r.task })}
                         onKeyDown={(e) => e.key === 'Enter' && setEditing({ task: r.task })}>
                         <p className="blk-title"><span className={`tag-task ${r.task.priority === 'high' ? 'tag-high' : ''}`}>{r.task.priority === 'high' ? 'Priority' : 'Task'}</span>{r.task.title}</p>
-                        <div className="blk-meta">{fmt(r.start)}–{fmt(r.end)} {ampm(r.end)} · {duration(r.task.duration_minutes || 30)}{r.task.notes ? ` · ${r.task.notes}` : ''}</div>
+                        <div className="blk-meta">
+                          {fmt(r.start)}–{fmt(r.end)} {ampm(r.end)} · {duration(r.task.duration_minutes || 30)}
+                          {r.task.place && r.task.place !== 'anywhere' ? ` · ${r.task.place}` : ''}{r.task.notes ? ` · ${r.task.notes}` : ''}
+                          {deadlineTag(r.task.deadline)}
+                        </div>
                       </div>
                       {taskCheck(r.task)}
                     </div>
@@ -202,8 +241,31 @@ export function Today({ refreshKey, onChanged, week, onOpenAudit, onOpenLearning
           <ul className="list">
             {day.inbox.map((t) => (
               <li key={t.id} className={t.status === 'done' ? 'done' : ''}>
-                <div className="grow blk-title tap" role="button" tabIndex={0} onClick={() => setEditing({ task: t })}>{t.title}</div>
+                <div className="grow tap" role="button" tabIndex={0} onClick={() => setEditing({ task: t })}>
+                  <div className="blk-title">{t.title}</div>
+                  {(t.place !== 'anywhere' || t.deadline) && (
+                    <div className="blk-meta">{t.place !== 'anywhere' ? t.place : ''}{deadlineTag(t.deadline)}</div>
+                  )}
+                </div>
                 {taskCheck(t)}
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
+
+      {isToday && day && (day.backlog ?? []).length > 0 && (
+        <>
+          <h2 className="h-section">Saved for later</h2>
+          <p className="muted small-note" style={{ marginTop: -6 }}>Not on any day yet. Open one to give it days.</p>
+          <ul className="list">
+            {day.backlog.map((b) => (
+              <li key={b.id}>
+                <div className="grow tap" role="button" tabIndex={0} onClick={onOpenLearning}>
+                  <div className="blk-title"><span className={`kind-tag ${b.kind}`}>{b.kind === 'project' ? 'Project' : 'Learning'}</span>{b.title}</div>
+                  <div className="blk-meta">{b.steps} step{b.steps === 1 ? '' : 's'} ready{b.notes ? ` · ${b.notes}` : ''}</div>
+                </div>
+                <button className="chip" onClick={onOpenLearning}>Plan it</button>
               </li>
             ))}
           </ul>

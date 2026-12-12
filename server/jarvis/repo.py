@@ -4,14 +4,16 @@ query filters on the current user's uid (jarvis.context), so data never mixes.
 Collections (db "jarvis"):
 users        accounts (see auth.py)
 profile      one doc per user {_id: uid, name, settings{}, facts[], onboarding{}}
-routine      weekly blocks {uid, day: Monday..Sunday|Daily, title, start, end, category}
-tasks        {uid, title, due iso, duration_minutes, priority, notes, status planned|done|cancelled}
+routine      weekly blocks {uid, day: Monday..Sunday|Daily, title, start, end, category, place}
+tasks        {uid, title, due iso (the day/time to DO it), deadline iso (when it must be finished),
+              duration_minutes, priority, place, card_id, step_id, notes, status planned|done|cancelled}
 completions  {uid, block_id, date}
 journal      {uid, date, text, at}
 proposals    agent write-actions waiting for confirmation
 messages     chat history
 audits       nightly audits {uid, date, items[], score, learned, tomorrow_top, mood}
-learning     learning cards {uid, title, notes, level, order, steps[]}
+learning     work cards: projects and learning topics {uid, kind, title, notes, level, order,
+              scheduled, deadline, place, plan{minutes_per_day, days[]}, steps[{minutes, day, done}]}
 """
 
 from __future__ import annotations
@@ -22,7 +24,7 @@ from typing import Any, Dict, List, Optional
 from jarvis.config import TZ
 from jarvis.context import uid
 from jarvis.db import clean, get_db, new_id
-from jarvis.planner import WEEKDAYS, merged_settings
+from jarvis.planner import PLACES, WEEKDAYS, merged_settings
 
 # Anas's original routine. Used only when migrating his pre-accounts data, never for new users.
 DEFAULT_ROUTINE = [
@@ -63,6 +65,11 @@ def _norm_day(day: str) -> str:
         if len(d) >= 2 and w.lower().startswith(d.lower()[:3]):
             return w
     raise ValueError(f"Unknown day: {day}")
+
+
+def _place(value: Any) -> str:
+    v = str(value or "anywhere").strip().lower()
+    return v if v in PLACES else "anywhere"
 
 
 def _hhmm(value: str) -> str:
@@ -145,9 +152,10 @@ def list_routine(day: Optional[str] = None) -> List[Dict[str, Any]]:
     return sorted(docs, key=lambda b: (order.get(b["day"], 9), b["start"]))
 
 
-def add_block(day: str, title: str, start: str, end: str, category: str = "personal") -> Dict[str, Any]:
+def add_block(day: str, title: str, start: str, end: str, category: str = "personal",
+              place: str = "anywhere") -> Dict[str, Any]:
     doc = {"_id": new_id(), "uid": uid(), "day": _norm_day(day), "title": title.strip()[:120], "start": _hhmm(start),
-           "end": _hhmm(end), "category": category or "personal"}
+           "end": _hhmm(end), "category": category or "personal", "place": _place(place)}
     if doc["end"] <= doc["start"]:
         raise ValueError("End time must be after start time")
     get_db().routine.insert_one(doc)
@@ -163,6 +171,8 @@ def update_block(block_id: str, **changes) -> Optional[Dict[str, Any]]:
             sets[k] = _norm_day(v)
         elif k in ("start", "end"):
             sets[k] = _hhmm(v)
+        elif k == "place":
+            sets[k] = _place(v)
         elif k in ("title", "category"):
             sets[k] = str(v).strip()
     if sets:
@@ -223,10 +233,14 @@ def get_task(task_id: str) -> Optional[Dict[str, Any]]:
 
 
 def add_task(title: str, due: Optional[datetime], duration_minutes: int = 30, priority: str = "normal",
-             notes: str = "") -> Dict[str, Any]:
+             notes: str = "", deadline: Optional[datetime] = None, place: str = "anywhere",
+             card_id: str = "", step_id: str = "") -> Dict[str, Any]:
     doc = {"_id": new_id(), "uid": uid(), "title": title.strip()[:200],
            "due": due.astimezone(TZ).isoformat() if due else None,
-           "duration_minutes": int(duration_minutes or 30), "priority": priority if priority in ("normal", "high") else "normal",
+           "deadline": deadline.astimezone(TZ).isoformat() if deadline else None,
+           "duration_minutes": max(5, min(int(duration_minutes or 30), 720)),
+           "priority": priority if priority in ("normal", "high") else "normal",
+           "place": _place(place), "card_id": card_id or None, "step_id": step_id or None,
            "notes": notes or "", "status": "planned", "created_at": now().isoformat()}
     get_db().tasks.insert_one(doc)
     return clean(doc)
@@ -237,14 +251,16 @@ def update_task(task_id: str, **changes) -> Optional[Dict[str, Any]]:
     for k, v in changes.items():
         if v is None:
             continue
-        if k == "due":
-            sets["due"] = v.astimezone(TZ).isoformat() if isinstance(v, datetime) else (v or None)
+        if k in ("due", "deadline"):
+            sets[k] = v.astimezone(TZ).isoformat() if isinstance(v, datetime) else (v or None)
         elif k == "status" and v in ("planned", "done", "cancelled"):
             sets["status"] = v
             sets["done_at"] = now().isoformat() if v == "done" else None
         elif k == "duration_minutes":
             sets[k] = max(5, min(int(v), 720))
-        elif k in ("title", "notes", "priority"):
+        elif k == "place":
+            sets[k] = _place(v)
+        elif k in ("title", "notes", "priority", "card_id", "step_id"):
             sets[k] = v
     if sets:
         get_db().tasks.update_one(_q({"_id": task_id}), {"$set": sets})

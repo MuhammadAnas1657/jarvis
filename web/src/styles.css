@@ -58,12 +58,15 @@ button { cursor: pointer; }
 .num { font-family: var(--display); font-variant-numeric: tabular-nums; }
 
 /* ---------- header */
-.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; }
-.daynav { display: flex; gap: 4px; }
+.head { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+.head > div:first-child { min-width: 0; flex: 1 1 60%; }
+/* four round buttons + a long weekday must still fit a 360px phone */
+.daynav { display: flex; gap: 4px; flex: 0 0 auto; margin-left: auto; }
 .iconbtn {
   width: 44px; height: 44px; border-radius: 22px; border: 1px solid var(--line); background: transparent;
-  display: grid; place-items: center;
+  display: grid; place-items: center; flex: none;
 }
+@media (max-width: 400px) { .iconbtn { width: 40px; height: 40px; } .daynav { gap: 2px; } }
 .iconbtn:active { background: var(--paper-2); }
 .week-meter { margin-top: 18px; display: flex; align-items: center; gap: 12px; font-size: 14px; color: var(--moss); }
 .week-meter .track { flex: 1; height: 6px; border-radius: 3px; background: var(--paper-2); overflow: hidden; }
@@ -629,3 +632,29 @@ a:hover > .ic-phone .arrow, button:hover > .ic-phone .arrow { transform: transla
 .talk-key { border: 1.5px solid var(--saffron); border-radius: 14px; padding: 14px; margin: 6px 0 14px; background: var(--sheet); }
 .talk-key h3 { margin: 0 0 6px; font: 700 18px var(--display); }
 @media (min-width: 960px) { .main-col .screen.settings { max-width: 1060px; } }
+
+/* =====================================================================
+   WORK: projects + learning, steps with a day and an estimate
+   ===================================================================== */
+.kind-tag {
+  display: inline-block; margin-right: 8px; padding: 2px 8px; border-radius: 999px;
+  font: 700 11px/1.6 var(--body); letter-spacing: .04em; text-transform: uppercase; vertical-align: 1px;
+  background: var(--tag-bg); color: var(--tag-ink);
+}
+.kind-tag.project { background: var(--tag-high-bg); color: var(--tag-high-ink); }
+.dl-tag {
+  display: inline-block; margin-left: 8px; padding: 1px 8px; border-radius: 999px;
+  font: 600 12px var(--body); background: var(--tag-bg); color: var(--tag-ink); white-space: nowrap;
+}
+.step-meta { display: block; margin-top: 2px; font: 400 13px var(--body); color: var(--moss); }
+.wc-row { display: flex; align-items: center; gap: 6px; }
+.wc-move { display: flex; flex-direction: column; }
+.here-list { list-style: none; margin: 8px 0 0; padding: 8px 0 0; border-top: 1px dashed var(--line); }
+.here-list li { display: flex; align-items: baseline; gap: 8px; flex-wrap: wrap; padding: 2px 0; }
+.here-list .linkbtn { padding: 0; font-size: 15px; text-decoration: none; text-align: left; }
+.here-list .step-meta { display: inline; margin: 0; }
+.sug { border: 1.5px solid var(--line); border-radius: 14px; padding: 12px 14px; margin: 12px 0; background: var(--sheet); }
+.sug-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
+.sug-head .muted { font-size: 14px; }
+.sug .road { margin: 0; }
+.today-learn + .h-section { margin-top: 26px; }

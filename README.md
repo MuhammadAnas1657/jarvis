@@ -53,21 +53,6 @@ GitHub → Actions → **Android APK** manually. Install it (allow "install unkn
 and allow notifications, "Alarms & reminders" and the microphone when asked. The app talks to
 `https://jarvis-jet-seven-56.vercel.app` (change with the repo variable `JARVIS_SERVER_URL`).
 
-## Reminders that ring like an alarm
-
-On Android, task, routine-block and learning reminders use a small native plugin
-(`web/android/app/src/main/java/com/anas/jarvis/JarvisAlarmPlugin.java`): they are armed with
-`AlarmManager.setAlarmClock`, ring with the phone's alarm sound and vibration until **Stop** or
-**Snooze**, and open a full-screen ringing screen over the lock screen. Check-ins and reviews stay
-normal notifications. Settings → Reminders and alarms has the on/off switch, snooze length and a
-test alarm. Alarms are re-armed after a reboot or an app update.
-
-## Voice and AI keys
-
-Every account, the admin included, can paste its own free Groq key in Settings → Voice and AI (or
-right in the Talk sheet when voice has no key). The key is checked with Groq and stored encrypted.
-The admin also falls back to `GROQ_API_KEYS` on the server when that is set.
-
 ## Updates
 
 Every push to `main` that changes `web/` builds a signed APK ("Jarvis build N") and publishes it

@@ -6,7 +6,7 @@ import { Admin } from './screens/Admin';
 import { Audit } from './screens/Audit';
 import { Auth } from './screens/Auth';
 import { Landing } from './screens/Landing';
-import { Learning } from './screens/Learning';
+import { Work } from './screens/Work';
 import { Onboarding } from './screens/Onboarding';
 import { Routine } from './screens/Routine';
 import { Settings } from './screens/Settings';
@@ -116,7 +116,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
     })();
     const off = onNudgeTap((kind) => {
       if (kind === 'nightly_review' || kind === 'weekly_review') setTab('audit');
-      else if (kind === 'learning') setTab('learning');
+      else if (kind === 'learning' || kind === 'backlog') setTab('learning');
       else if (kind === 'admin_pending') setTab('admin');
       else setTab('today');
     });
@@ -131,7 +131,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
     { id: 'today', label: 'Today', icon: <IconSun />, show: true },
     { id: 'routine', label: 'Routine', icon: <IconWeek />, show: true },
     { id: 'audit', label: 'Audit', icon: <IconMoon />, show: true },
-    { id: 'learning', label: 'Learning', icon: <IconBook />, show: true },
+    { id: 'learning', label: 'Work', icon: <IconBook />, show: true },
     { id: 'settings', label: 'Settings', icon: <IconGear />, show: true },
     { id: 'admin', label: 'Users', icon: <IconUsers />, show: isAdmin },
   ];
@@ -163,7 +163,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
         {tab === 'today' && <Today refreshKey={rk} onChanged={changed} week={week} onOpenAudit={() => open('audit')} onOpenLearning={() => open('learning')} />}
         {tab === 'routine' && <Routine refreshKey={rk} onChanged={changed} />}
         {tab === 'audit' && <Audit refreshKey={rk} onChanged={changed} />}
-        {tab === 'learning' && <Learning refreshKey={rk} onChanged={changed} />}
+        {tab === 'learning' && <Work refreshKey={rk} onChanged={changed} />}
         {tab === 'settings' && <Settings me={me} refreshKey={rk} onLogout={onLogout} onMeChanged={() => { reloadMe(); changed(); }} onOpen={open} />}
         {tab === 'admin' && isAdmin && <Admin refreshKey={rk} onChanged={changed} />}
         </div>
@@ -173,7 +173,7 @@ function Shell({ me, onLogout, reloadMe }: { me: Me; onLogout: () => void; reloa
             <button aria-current={tab === 'today' ? 'page' : undefined} onClick={() => open('today')}><IconSun />Today</button>
             <button aria-current={tab === 'routine' ? 'page' : undefined} onClick={() => open('routine')}><IconWeek />Routine</button>
             <button className="mic-fab" aria-label="Talk to Jarvis" onClick={() => setTalk({ auto: true })}><IconMic size={30} /></button>
-            <button aria-current={tab === 'learning' ? 'page' : undefined} onClick={() => open('learning')}><IconBook />Learning</button>
+            <button aria-current={tab === 'learning' ? 'page' : undefined} onClick={() => open('learning')}><IconBook />Work</button>
             <button aria-current={tab === 'settings' || tab === 'admin' || tab === 'audit' ? 'page' : undefined} onClick={() => open('settings')}>
               <IconMe />Me{isAdmin && pending > 0 && <span className="badge">{pending}</span>}
             </button>

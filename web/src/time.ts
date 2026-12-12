@@ -57,3 +57,26 @@ export function greeting(min: number) {
   if (min < 1200) return 'Good evening';
   return 'Good night';
 }
+
+/** "Sat 12 Dec", or "Today"/"Tomorrow" when it is close. */
+export function dayLabel(iso: string | null | undefined, today = nowPK().date): string {
+  if (!iso) return '';
+  const d = iso.slice(0, 10);
+  if (d === today) return 'Today';
+  if (d === addDays(today, 1)) return 'Tomorrow';
+  if (d === addDays(today, -1)) return 'Yesterday';
+  return new Date(`${d}T12:00:00+05:00`).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short', timeZone: 'Asia/Karachi' });
+}
+
+/** Whole days from today until a deadline: negative when it has passed. */
+export const daysUntil = (iso: string, today = nowPK().date) =>
+  Math.round((Date.parse(`${iso.slice(0, 10)}T12:00:00+05:00`) - Date.parse(`${today}T12:00:00+05:00`)) / 86400000);
+
+export function deadlineLabel(iso: string | null | undefined, today = nowPK().date): string {
+  if (!iso) return '';
+  const left = daysUntil(iso, today);
+  if (left < 0) return `${dayLabel(iso, today)} — ${-left} day${left === -1 ? '' : 's'} late`;
+  if (left === 0) return 'Due today';
+  if (left === 1) return 'Due tomorrow';
+  return `${dayLabel(iso, today)} — ${left} days left`;
+}

@@ -61,8 +61,18 @@ async function request<T>(path: string, init: RequestInit = {}, authed = true): 
 const json = (body: unknown) => JSON.stringify(body);
 
 // ---------- types
-export type Block = { id: string; day: string; title: string; start: string; end: string; category: string; done?: boolean };
-export type Task = { id: string; title: string; due: string | null; duration_minutes: number; priority: 'normal' | 'high'; notes: string; status: 'planned' | 'done' | 'cancelled' };
+export type Place = 'anywhere' | 'home' | 'office';
+export type Block = { id: string; day: string; title: string; start: string; end: string; category: string; place?: Place; done?: boolean; here?: HereTask[] };
+export type HereTask = { id: string; title: string; place: Place; deadline: string | null; duration_minutes: number };
+export type Task = {
+  id: string; title: string; due: string | null; deadline: string | null; duration_minutes: number;
+  priority: 'normal' | 'high'; place: Place; card_id: string | null; notes: string;
+  status: 'planned' | 'done' | 'cancelled';
+};
+export type WorkStep = {
+  card: string; card_id: string; kind: CardKind; place?: Place; step: string; step_id: string;
+  minutes: number; done: boolean; day: string | null;
+};
 export type Slot = { start: string; end: string; minutes: number };
 export type Proposal = { id: string; kind: string; summary: string; args: Record<string, unknown>; status: string };
 export type Day = {
@@ -70,6 +80,9 @@ export type Day = {
   free_slots: Slot[]; proposals: Proposal[]; inbox: Task[]; overdue: Task[];
   learning: { card: string; card_id: string; step: string; step_id: string } | null; audit_done: boolean;
   learning_done: { card: string; card_id: string; step: string; step_id: string }[];
+  work: WorkStep[];
+  work_overdue: { card: string; card_id: string; kind: CardKind; step: string; step_id: string; minutes: number; day: string }[];
+  backlog: { id: string; title: string; kind: CardKind; notes: string; steps: number }[];
 };
 export type Nudge = { id: number; key: string; kind: string; title: string; body: string; at: string };
 export type AgentReply = {
@@ -83,6 +96,7 @@ export type Settings = {
   nightly_review: string; weekly_review_day: string; weekly_review_time: string; nudges_enabled: boolean;
   theme: ThemeName; wake_time: string; sleep_time: string; learning_minutes: number; learning_time: string;
   learning_days: string[];
+  task_preview_time: string; chase_time: string; backlog_time: string; backlog_nudge: boolean;
 };
 export type Profile = {
   id: string; name: string; settings: Settings; facts: Fact[]; onboarded?: boolean; streak: number;
@@ -95,15 +109,26 @@ export type AuditItem = { kind: 'block' | 'task' | 'learning'; id: string; title
 export type AuditStatus = 'done' | 'partial' | 'missed' | 'tomorrow';
 export type AuditSaved = { date: string; score: number; counts: Record<AuditStatus, number>; learned: string; tomorrow_top: string; mood: number | null; items: { kind: string; id: string; title: string; status: AuditStatus }[] };
 export type AuditDay = { date: string; weekday: string; items: AuditItem[]; saved: AuditSaved | null; streak: number };
-export type Step = { id: string; title: string; done: boolean; done_at?: string | null };
+export type CardKind = 'learning' | 'project';
+export type Step = { id: string; title: string; minutes: number; day: string | null; mine?: boolean; done: boolean; done_at?: string | null };
+export type CardPlan = { minutes_per_day: number; days: string[] };
 export type Card = {
-  id: string; title: string; notes: string; level: 'beginner' | 'intermediate' | 'advanced'; status: 'active' | 'paused' | 'done';
-  order: number; reason: string; steps: Step[]; progress: { done: number; total: number; percent: number };
+  id: string; kind: CardKind; title: string; notes: string; level: 'beginner' | 'intermediate' | 'advanced';
+  status: 'active' | 'paused' | 'done'; scheduled: boolean; deadline: string | null; place: Place; plan: CardPlan;
+  order: number; reason: string; steps: Step[];
+  progress: { done: number; total: number; percent: number; minutes_left: number; last_day: string | null };
 };
-export type LearningState = { cards: Card[]; week: { steps_done: number; target_minutes: number; days_per_week: number; minutes_per_day: number }; next: { card_id: string; step_id: string } | null };
+export type Suggestion = { steps: { title: string; minutes: number; mine: boolean }[]; by: string; note: string };
+export type ScheduleResult = { card: Card; days: number; squeezed?: boolean; minutes_per_day?: number; last_day?: string | null; late?: boolean };
+export type NewCard = {
+  title: string; notes?: string; level?: string; steps?: (string | { title: string; minutes: number; mine: boolean })[];
+  kind?: CardKind; scheduled?: boolean;
+  deadline?: string | null; place?: Place; plan?: Partial<CardPlan>; auto_roadmap?: boolean;
+};
+export type LearningState = { cards: Card[]; week: { steps_done: number; target_minutes: number; days_per_week: number; minutes_per_day: number }; backlog: string[]; next: { card_id: string; step_id: string } | null };
 export type OnboardingIn = {
   name: string; occupation: string; city: string; wake_time: string; sleep_time: string;
-  blocks: { days: string[]; title: string; start: string; end: string; category: string }[];
+  blocks: { days: string[]; title: string; start: string; end: string; category: string; place?: Place }[];
   goals: string[]; learning: string[]; learning_minutes: number; learning_time: string; theme: ThemeName;
 };
 
@@ -137,9 +162,9 @@ export const api = {
   messages: () => request<{ messages: Message[] }>('/api/messages?limit=40'),
   confirm: (id: string) => request(`/api/proposals/${id}/confirm`, { method: 'POST' }),
   reject: (id: string) => request(`/api/proposals/${id}/reject`, { method: 'POST' }),
-  addTask: (t: { title: string; when: string | null; duration_minutes: number; priority?: string; notes?: string }) =>
+  addTask: (t: { title: string; when: string | null; duration_minutes: number; deadline?: string | null; priority?: string; place?: Place; card_id?: string | null; notes?: string }) =>
     request<Task>('/api/tasks', { method: 'POST', body: json(t) }),
-  patchTask: (id: string, patch: Partial<{ status: string; when: string; anytime: boolean; title: string; duration_minutes: number; priority: string; notes: string }>) =>
+  patchTask: (id: string, patch: Partial<{ status: string; when: string; anytime: boolean; deadline: string | null; no_deadline: boolean; title: string; duration_minutes: number; priority: string; place: Place; card_id: string | null; notes: string }>) =>
     request<Task>(`/api/tasks/${id}`, { method: 'PATCH', body: json(patch) }),
   deleteTask: (id: string) => request<{ ok: boolean }>(`/api/tasks/${id}`, { method: 'DELETE' }),
   routine: () => request<{ routine: Block[]; days: string[] }>('/api/routine'),
@@ -155,14 +180,19 @@ export const api = {
   audits: () => request<{ audits: AuditSaved[]; streak: number }>('/api/audits?limit=14'),
 
   learning: () => request<LearningState>('/api/learning'),
-  addCard: (title: string, notes: string, level: string) => request<{ card: Card; roadmap_by: string | null }>('/api/learning', { method: 'POST', body: json({ title, notes, level }) }),
+  suggestSteps: (body: { title: string; kind: CardKind; level?: string; notes?: string; steps?: string[] }) =>
+    request<Suggestion>('/api/learning/suggest', { method: 'POST', body: json(body) }),
+  addCard: (body: NewCard) => request<{ card: Card; roadmap_by: string | null; note?: string; schedule?: ScheduleResult }>('/api/learning', { method: 'POST', body: json(body) }),
+  scheduleCard: (id: string, start?: string) => request<ScheduleResult>(`/api/learning/${id}/schedule`, { method: 'POST', body: json({ start: start ?? null }) }),
   patchCard: (id: string, patch: Partial<Card>) => request<Card>(`/api/learning/${id}`, { method: 'PATCH', body: json(patch) }),
   deleteCard: (id: string) => request(`/api/learning/${id}`, { method: 'DELETE' }),
   arrange: () => request<{ cards: Card[]; by: string }>('/api/learning/arrange', { method: 'POST' }),
   reorder: (ids: string[]) => request<{ cards: Card[] }>('/api/learning/reorder', { method: 'POST', body: json({ ids }) }),
   roadmap: (id: string, replace = false) => request<{ card: Card; by: string }>(`/api/learning/${id}/roadmap?replace=${replace}`, { method: 'POST' }),
-  addStep: (id: string, title: string) => request<Card>(`/api/learning/${id}/steps`, { method: 'POST', body: json({ title }) }),
+  addStep: (id: string, title: string, minutes?: number) => request<Card>(`/api/learning/${id}/steps`, { method: 'POST', body: json({ title, minutes: minutes ?? null }) }),
   setStep: (id: string, sid: string, done: boolean) => request<Card>(`/api/learning/${id}/steps/${sid}`, { method: 'PATCH', body: json({ done }) }),
+  patchStep: (id: string, sid: string, patch: Partial<{ title: string; minutes: number; day: string | null; done: boolean }>) =>
+    request<Card>(`/api/learning/${id}/steps/${sid}`, { method: 'PATCH', body: json(patch) }),
   deleteStep: (id: string, sid: string) => request<Card>(`/api/learning/${id}/steps/${sid}`, { method: 'DELETE' }),
 
   profile: () => request<Profile>('/api/profile'),

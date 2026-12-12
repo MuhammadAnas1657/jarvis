@@ -123,7 +123,8 @@ export function Settings({ me, refreshKey, onLogout, onMeChanged, onOpen, initia
 
           {open === 'learning' && s && (
             <>
-              <p className="muted lead">When Jarvis puts the next learning step on your day.</p>
+              <p className="muted lead">The default pace for new learning topics: how long a day, and on which days.
+                Each project or topic can override this in Work.</p>
               <div className="row2">
                 <label className="field"><span>Minutes per day</span><input className="input" type="number" min={10} max={240} value={s.learning_minutes} onChange={(e) => setField('learning_minutes', Number(e.target.value))} /></label>
                 <label className="field"><span>Time of day</span><input className="input" type="time" value={s.learning_time} onChange={(e) => setField('learning_time', e.target.value)} /></label>
@@ -232,6 +233,18 @@ function Reminders({ s, setField, notif, setNotif, onSave }: {
         <label className="field"><span>Sleep</span><input className="input" type="time" value={s.sleep_time} onChange={(e) => setField('sleep_time', e.target.value)} /></label>
         <label className="field"><span>Ring before a routine block (min)</span><input className="input" type="number" min={0} max={120} value={s.block_lead_minutes} onChange={(e) => setField('block_lead_minutes', Number(e.target.value))} /></label>
       </div>
+
+      <h3 className="set-sub">Follow-ups</h3>
+      <p className="muted lead">Jarvis reminds you the evening before something is planned, and every day after
+        if it still isn't ticked off.</p>
+      <div className="row2">
+        <label className="field"><span>"Tomorrow you planned…"</span><input className="input" type="time" value={s.task_preview_time} onChange={(e) => setField('task_preview_time', e.target.value)} /></label>
+        <label className="field"><span>Daily nudge for what slipped</span><input className="input" type="time" value={s.chase_time} onChange={(e) => setField('chase_time', e.target.value)} /></label>
+        <label className="field"><span>Saved-for-later reminder</span><input className="input" type="time" value={s.backlog_time} onChange={(e) => setField('backlog_time', e.target.value)} /></label>
+      </div>
+      <label className="switch"><span>Remind me about work I saved but haven't scheduled</span>
+        <input type="checkbox" checked={s.backlog_nudge} onChange={(e) => setField('backlog_nudge', e.target.checked)} />
+      </label>
 
       <h3 className="set-sub">Check-ins</h3>
       <div className="row2">

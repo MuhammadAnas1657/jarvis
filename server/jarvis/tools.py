@@ -94,27 +94,65 @@ def t_get_routine(day: str = "") -> Dict[str, Any]:
                         for b in blocks]}
 
 
-def t_get_learning() -> Dict[str, Any]:
+def t_get_work(kind: str = "") -> Dict[str, Any]:
+    """Projects and learning topics with their roadmaps."""
     from jarvis import learning
-    return {"cards": [{"id": c["id"], "title": c["title"], "status": c["status"], "progress": c["progress"],
-                       "next_steps": [x["title"] for x in c["steps"] if not x["done"]][:3]} for c in learning.list_cards()]}
+    cards = learning.list_cards(kind or None)
+    return {"cards": [{"id": c["id"], "kind": c["kind"], "title": c["title"], "status": c["status"],
+                       "scheduled": c.get("scheduled", True), "deadline": c.get("deadline"),
+                       "place": c.get("place", "anywhere"), "progress": c["progress"],
+                       "next_steps": [{"title": x["title"], "day": x.get("day"), "minutes": x.get("minutes")}
+                                      for x in c["steps"] if not x["done"]][:3]} for c in cards]}
 
 
 # ------------------------------------------------------------ write tools -> proposals
-def p_add_learning_card(title: str, notes: str = "", level: str = "beginner") -> Dict[str, Any]:
-    return repo.add_proposal("add_learning_card", {"title": title, "notes": notes, "level": level},
-                             f"New learning card: {title} (roadmap is created automatically)")
+def p_plan_topic(title: str, kind: str = "learning", my_steps: List[str] = None, notes: str = "",
+                 level: str = "beginner", deadline: str = "", minutes_per_day: int = 0, days: str = "",
+                 place: str = "anywhere", scheduled: bool = True) -> Dict[str, Any]:
+    """Propose a project or learning topic. On confirm Jarvis suggests the steps (keeping the user's
+    own), estimates each one, and puts them on real days."""
+    kind = kind if kind in ("learning", "project") else "learning"
+    dl = resolve_date(deadline) if deadline else None
+    day_list = [repo._norm_day(d) for d in str(days).replace("/", ",").split(",") if d.strip()] if days else []
+    mine = [str(x).strip() for x in (my_steps or []) if str(x).strip()][:20]
+    what = "Project" if kind == "project" else "Learning"
+    summary = f"{what}: {title}"
+    summary += f" — {len(mine)} of your steps + Jarvis's suggestions" if mine else " — Jarvis suggests the steps"
+    if not scheduled:
+        summary += ", saved for later"
+    elif dl:
+        summary += f", finished by {dl.strftime('%a %d %b')}"
+    return repo.add_proposal("plan_topic", {
+        "title": title, "kind": kind, "my_steps": mine, "notes": notes, "level": level,
+        "deadline": dl.isoformat() if dl else None, "place": place, "scheduled": bool(scheduled),
+        "plan": {"minutes_per_day": int(minutes_per_day) or None, "days": day_list or None}}, summary)
+
+
+def p_schedule_card(card_id: str, start: str = "") -> Dict[str, Any]:
+    from jarvis import learning
+    card = learning.get_card(card_id)
+    if not card:
+        raise ValueError("Card id not found. Call get_work first.")
+    d = resolve_date(start) if start else repo.now().date()
+    return repo.add_proposal("schedule_card", {"card_id": card_id, "start": d.isoformat()},
+                             f"Put '{card['title']}' on the calendar, starting {d.strftime('%a %d %b')}")
 
 
 def p_add_task(title: str, when: str = "", duration_minutes: int = 30, priority: str = "normal",
-               notes: str = "") -> Dict[str, Any]:
+               notes: str = "", deadline: str = "", place: str = "anywhere", card_id: str = "") -> Dict[str, Any]:
     due, note = resolve_datetime(when) if when else (None, None)
-    summary = f"Task: {title}" + (f" — {due.strftime('%a %d %b')}, {fmt12(due)}" if due else " (no time)")
+    dl = resolve_date(deadline) if deadline else None
+    summary = f"Task: {title}" + (f" — {due.strftime('%a %d %b')}, {fmt12(due)}" if due else " (anytime)")
+    if dl:
+        summary += f", deadline {dl.strftime('%a %d %b')}"
+    if place in ("home", "office"):
+        summary += f", {place}"
     if note:
         summary += f" ({note})"
     return repo.add_proposal("add_task", {"title": title, "due": due.isoformat() if due else None,
+                                          "deadline": f"{dl.isoformat()}T23:59:00+05:00" if dl else None,
                                           "duration_minutes": duration_minutes, "priority": priority,
-                                          "notes": notes}, summary)
+                                          "place": place, "card_id": card_id, "notes": notes}, summary)
 
 
 def p_reschedule_task(task_id: str, when: str) -> Dict[str, Any]:
@@ -197,7 +235,8 @@ def apply_proposal(p: Dict[str, Any]) -> Any:
     a, k = p["args"], p["kind"]
     if k == "add_task":
         return repo.add_task(a["title"], parse_dt(a.get("due")), a.get("duration_minutes", 30),
-                             a.get("priority", "normal"), a.get("notes", ""))
+                             a.get("priority", "normal"), a.get("notes", ""), deadline=parse_dt(a.get("deadline")),
+                             place=a.get("place", "anywhere"), card_id=a.get("card_id") or "")
     if k == "reschedule_task":
         return repo.update_task(a["task_id"], due=parse_dt(a["due"]), status="planned")
     if k == "complete_task":
@@ -213,10 +252,16 @@ def apply_proposal(p: Dict[str, Any]) -> Any:
         return repo.delete_block(a["block_id"])
     if k == "forget":
         return repo.remove_fact(a["fact_id"])
-    if k == "add_learning_card":
+    if k in ("plan_topic", "add_learning_card"):
         from jarvis import learning
-        card = learning.add_card(a["title"], a.get("notes", ""), a.get("level", "beginner"))
-        return learning.generate_roadmap(card["id"])["card"]
+        card = learning.add_card(a["title"], a.get("notes", ""), a.get("level", "beginner"),
+                                 a.get("my_steps"), kind=a.get("kind", "learning"),
+                                 scheduled=a.get("scheduled", True), deadline=a.get("deadline"),
+                                 place=a.get("place", "anywhere"), plan=a.get("plan"))
+        return learning.generate_roadmap(card["id"], replace=True)["card"]
+    if k == "schedule_card":
+        from jarvis import learning
+        return learning.schedule_steps(a["card_id"], date.fromisoformat(a["start"]))["card"]
     raise ValueError(f"Unknown proposal kind {k}")
 
 
@@ -236,9 +281,16 @@ REGISTRY: Dict[str, Tuple[Callable[..., Any], Dict[str, Any]]] = {
                                                    {"date_text": DATE, "minutes": {"type": "integer"}}, [])),
     "list_tasks": (t_list_tasks, _schema("list_tasks", "List tasks (planned by default).", {"include_done": {"type": "boolean"}}, [])),
     "get_routine": (t_get_routine, _schema("get_routine", "Weekly routine blocks (optionally for one weekday).", {"day": S}, [])),
-    "add_task": (p_add_task, _schema("add_task", "Propose a new task/reminder. Needs user confirmation.",
-                                     {"title": S, "when": WHEN, "duration_minutes": {"type": "integer"},
-                                      "priority": {"type": "string", "enum": ["normal", "high"]}, "notes": S}, ["title"])),
+    "add_task": (p_add_task, _schema(
+        "add_task", "Propose a new task/reminder. Needs user confirmation.",
+        {"title": S, "when": WHEN, "duration_minutes": {"type": "integer"},
+         "deadline": {"type": "string", "description": "Day it must be FINISHED by, if there is one "
+                      "(e.g. '10 October', 'Friday'). `when` stays the day they will actually do it."},
+         "priority": {"type": "string", "enum": ["normal", "high"]},
+         "place": {"type": "string", "enum": ["anywhere", "home", "office"],
+                   "description": "Where this can be done. Use office/home only when it really matters."},
+         "card_id": {"type": "string", "description": "Project/topic this belongs to (from get_work)."},
+         "notes": S}, ["title"])),
     "reschedule_task": (p_reschedule_task, _schema("reschedule_task", "Propose moving a task to a new time.",
                                                    {"task_id": S, "when": WHEN}, ["task_id", "when"])),
     "complete_task": (p_complete_task, _schema("complete_task", "Propose marking a task done.", {"task_id": S}, ["task_id"])),
@@ -252,10 +304,23 @@ REGISTRY: Dict[str, Tuple[Callable[..., Any], Dict[str, Any]]] = {
         {"block_id": S, "title": S, "start": S, "end": S, "day": S}, ["block_id"])),
     "remove_routine_block": (p_remove_routine_block, _schema("remove_routine_block", "Propose deleting a routine block.",
                                                              {"block_id": S}, ["block_id"])),
-    "get_learning": (t_get_learning, _schema("get_learning", "His learning cards (topics), progress and next steps.", {}, [])),
-    "add_learning_card": (p_add_learning_card, _schema(
-        "add_learning_card", "Propose a new learning topic card; a step roadmap is generated on confirm.",
-        {"title": S, "notes": S, "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]}}, ["title"])),
+    "get_work": (t_get_work, _schema("get_work", "Their projects and learning topics: progress, next steps, days.",
+                                     {"kind": {"type": "string", "enum": ["project", "learning"]}}, [])),
+    "plan_topic": (p_plan_topic, _schema(
+        "plan_topic", "Propose a new project or learning topic. On confirm Jarvis keeps the sub-topics the user "
+        "listed, adds the steps they are missing, estimates minutes for each, and spreads them over real days.",
+        {"title": S, "kind": {"type": "string", "enum": ["project", "learning"]},
+         "my_steps": {"type": "array", "items": S, "description": "Sub-topics/steps the USER listed, their wording."},
+         "notes": S, "level": {"type": "string", "enum": ["beginner", "intermediate", "advanced"]},
+         "deadline": {"type": "string", "description": "Day the whole thing must be finished, if any."},
+         "minutes_per_day": {"type": "integer", "description": "How long they can give it per day."},
+         "days": {"type": "string", "description": "Weekdays to work on it, comma separated. Empty = every day."},
+         "place": {"type": "string", "enum": ["anywhere", "home", "office"]},
+         "scheduled": {"type": "boolean", "description": "false = just save it for later (backlog), no days yet."}},
+        ["title"])),
+    "schedule_card": (p_schedule_card, _schema(
+        "schedule_card", "Propose moving a saved project/topic onto real days, from a start day.",
+        {"card_id": S, "start": DATE}, ["card_id"])),
     "forget": (p_forget, _schema("forget", "Propose deleting a remembered fact.", {"fact_id": S}, ["fact_id"])),
     "remember": (r_remember, _schema("remember", "Save a lasting fact about the user (preferences, goals, people, habits). No confirmation needed.",
                                      {"fact": S}, ["fact"])),
